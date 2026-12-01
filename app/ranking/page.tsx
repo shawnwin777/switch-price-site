@@ -13,7 +13,15 @@ export default async function RankingPage({
   const onlyOnSale = searchParams.sale !== "all";
   // 排行是完全公開資料，走快取（1 小時）；封面圖是 Client Component
   // RankCover（<img onError> 不能寫在 Server Component 裡，見 2026-11-17 修復）。
-  const ranking = await getCachedRanking(onlyOnSale, 10);
+  // 2026-12-01：查詢失敗時顯示「資料準備中」，不要讓錯誤頁炸掉；
+  // getRanking 查詢失敗會拋錯（不回 []），拋錯不會被快取，下次重查。
+  let ranking: Awaited<ReturnType<typeof getCachedRanking>> = [];
+  let loadError = false;
+  try {
+    ranking = await getCachedRanking(onlyOnSale, 10);
+  } catch {
+    loadError = true;
+  }
 
   return (
     <>
@@ -38,7 +46,11 @@ export default async function RankingPage({
           全部
         </Link>
       </div>
-      {ranking.length === 0 ? (
+      {loadError ? (
+        <div className="empty">
+          <p>資料準備中，請稍後再試。</p>
+        </div>
+      ) : ranking.length === 0 ? (
         <div className="empty">
           <p>
             {onlyOnSale

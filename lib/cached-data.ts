@@ -391,11 +391,14 @@ export const getCachedGamePublic = unstable_cache(
 
 /** 收藏排行 TOP 10（完全公開）。key 換 ranking-v2（2026-11-23）：
  *  on_sale／sale_end 是 getRanking 裡算好才快取的，舊 key 的快取
- *  會把已結束的特價繼續當特價中再錯 1 小時；換 key 立刻重算。 */
+ *  會把已結束的特價繼續當特價中再錯 1 小時；換 key 立刻重算。
+ *  2026-12-01：key 換 v3——舊快取被一次查詢逾時毒成 []，DB 明明
+ *  有 2 筆收藏，頁面卻顯示「目前尚無排行資料」；getRanking 查詢
+ *  失敗現在會拋錯（見 lib/data.ts），拋錯不會被快取。 */
 export const getCachedRanking = unstable_cache(
   async (onlyOnSale: boolean, limit: number) =>
     getRanking(createPublicClient(), onlyOnSale, limit),
-  ["ranking-v2"],
+  ["ranking-v3"],
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["ranking"] }
 );
 

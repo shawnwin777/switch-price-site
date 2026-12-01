@@ -1161,10 +1161,15 @@ export async function getRanking(
       .from("collections")
       .select("game_id")
       .range(from, from + 999);
-    if (error || !data) {
-      if (error) console.warn("[data] collections 讀取失敗：", error.message);
-      return [];
+    // 2026-12-01：查詢失敗要拋錯、不能回 []——回 [] 會被快取當成
+    // 「無人收藏」鎖 1 小時（跟 /near-low 第 1 頁卡住同一類 bug；
+    // 當天排行就是這樣被清空的：DB 明明有 2 筆收藏，頁面卻顯示
+    // 「目前尚無排行資料」）。拋錯不會被 unstable_cache 寫入。
+    if (error) {
+      console.warn("[data] collections 讀取失敗：", error.message);
+      throw new Error("收藏讀取失敗：" + error.message);
     }
+    if (!data) return [];
     (data as { game_id: string }[]).forEach((r) =>
       counts.set(r.game_id, (counts.get(r.game_id) ?? 0) + 1)
     );
