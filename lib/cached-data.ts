@@ -509,7 +509,13 @@ export const getCachedProductTypes = unstable_cache(
  *  /near-low 34 秒壞掉都是同一類問題）。頁面端用 try/catch 接住，
  *  照樣顯示「資料準備中」，畫面不變。
  *  2026-11-23：主路徑改 view 欄位單一查詢，key 換 v3（舊 v2 快取
- *  是全掃描候選的形狀，結構不同，換 key 立刻重算）。 */
+ *  是全掃描候選的形狀，結構不同，換 key 立刻重算）。
+ *  2026-12-01：總數 > 0、範圍內頁碼卻 0 款的殘缺結果也要拋錯、不快取
+ *  （見下方 guard）。當天第 1 頁就是這樣卡住的：總數 6140、分頁
+ *  都在，卡片全空，重新整理也沒用——取遊戲清單那步查詢逾時
+ *  （fetchWithTimeout 8 秒）被 fetchGamesByIdsPublic 吃掉回 []，
+ *  error 卻是 null，殘缺結果被快取 1 小時；第 2 頁是另一筆快取，
+ *  所以正常。key 換 v4 丟掉已中毒的第 1 頁快取，立刻重算。 */
 export const getCachedNearLowPage = unstable_cache(
   async (page: number, country?: string): Promise<NearLowPageResult> => {
     const result = await fetchNearLowPagePublic(
@@ -518,9 +524,23 @@ export const getCachedNearLowPage = unstable_cache(
       country
     );
     if (result.error) throw new Error(result.error);
+    // 範圍內頁碼（page <= totalPages）總數 > 0 卻 0 款，是殘缺結果：
+    // 取遊戲清單那步出錯被吃掉（或 416 越界處理回空頁），error 卻是
+    // null。絕對不能快取，否則頁面卡住 1 小時。拋錯讓下次請求重查。
+    // 越界頁碼（page > totalPages）本來就是空頁，頁面層會導回最後
+    // 一頁，不在此限。
+    if (
+      result.total > 0 &&
+      result.page <= result.totalPages &&
+      result.games.length === 0
+    ) {
+      throw new Error(
+        `接近歷史低價第 ${result.page} 頁查到 0 款（總數 ${result.total}），不快取殘缺結果`
+      );
+    }
     return result;
   },
-  ["near-low-page-v3"],
+  ["near-low-page-v4"],
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["near-low"] }
 );
 
@@ -549,7 +569,11 @@ export const getCachedUpcomingPage = unstable_cache(
  *  2026-11-23：失敗時拋錯，不快取 error 形狀的結果（跟 /near-low
  *  同一個教訓）；頁面端 try/catch 接住後照樣顯示「資料準備中」，
  *  畫面不變。key 換 v2。
- *  快取 key 另外開 historical-low-page-v2，不跟 near-low 共用。 */
+ *  快取 key 另外開 historical-low-page-v2，不跟 near-low 共用。
+ *  2026-12-01：跟 /near-low 同一套結構（416 越界回空頁＋
+ *  fetchGamesByIdsPublic 吃掉逾時回 []），總數 > 0、範圍內頁碼卻
+ *  0 款的殘缺結果一樣要拋錯、不快取，否則同樣會卡住 1 小時。
+ *  key 換 v3，防禦性跟 near-low 同步。 */
 export const getCachedHistoricalLowPage = unstable_cache(
   async (page: number, country?: string): Promise<HistoricalLowPageResult> => {
     const result = await fetchHistoricalLowPagePublic(
@@ -558,8 +582,19 @@ export const getCachedHistoricalLowPage = unstable_cache(
       country
     );
     if (result.error) throw new Error(result.error);
+    // 範圍內頁碼總數 > 0 卻 0 款是殘缺結果（見 near-low 的說明），
+    // 不快取；越界頁碼本來就是空頁，頁面層會導回最後一頁。
+    if (
+      result.total > 0 &&
+      result.page <= result.totalPages &&
+      result.games.length === 0
+    ) {
+      throw new Error(
+        `歷史低價第 ${result.page} 頁查到 0 款（總數 ${result.total}），不快取殘缺結果`
+      );
+    }
     return result;
   },
-  ["historical-low-page-v2"],
+  ["historical-low-page-v3"],
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["historical-low"] }
 );
