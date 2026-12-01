@@ -81,11 +81,13 @@ export function buildTwBackfillChanges(plan, games, regionIds, maxWrites = 3000,
       if (english===nsuid || !english || /^(?:未命名|未知商品|unknown|unnamed|untitled)/i.test(english))
         patch.title_en=entry.proposedTitleZh.trim(); // games.title_en is NOT NULL; front-end hides duplicate translation
       if (canFillCover && url)patch.cover_url=url;
+      // 平台：官方目錄有 hardwareCategory、且遊戲目前還沒有平台時一併寫；
+      // 沒有來源資訊或遊戲已有平台時不動（不猜、不覆蓋）。
+      // cover-only 提案只動封面，不補平台（測試：cover-only live proposal
+      // never changes existing named title 要求 patch 只有 cover_url）。
+      const platform=platformFromHardwareCategory(entry.hardwareCategory);
+      if (platform && !game.platform) patch.platform=platform;
     }
-    // 平台：官方目錄有 hardwareCategory、且遊戲目前還沒有平台時一併寫；
-    // 沒有來源資訊或遊戲已有平台時不動（不猜、不覆蓋）。
-    const platform=platformFromHardwareCategory(entry.hardwareCategory);
-    if (platform && !game.platform) patch.platform=platform;
     changes.push({
       nsuid,gameId:game.id,slug:game.slug,source:entry.source,
       before:{

@@ -820,6 +820,9 @@ async function live(opts) {
       title_en: t.titleEn,
       title_id: null,
       product_type: 'game',
+      // PostgREST 批次寫入要求同一批所有物件 key 完全一致（PGRST102）；
+      // 具名新遊戲那種 row 有 platform，這裡也要帶 platform:null 才不會整批被退。
+      platform: null,
       is_unnamed: true,
       price_countries: rec.countries.size,
     });
@@ -875,6 +878,8 @@ async function live(opts) {
       title_en: t.titleEn,
       title_id: null,
       product_type: 'game',
+      // 與具名新遊戲 row 對齊 key（PGRST102：同一批所有物件 key 必須一致）。
+      platform: null,
       is_unnamed: true,
       price_countries: 1,
     });
