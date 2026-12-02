@@ -4,7 +4,7 @@
 // 給 LINE 機器人（或任何外部程式）用：一支 endpoint 同時查四個平台，
 // 回統一 JSON，不用分別打四個來源。
 //?q= 遊戲名（必填，中／英文皆可，Switch 同時比對中文與英文標題）
-//?platform= switch | steam | xbox | ps（選填，只查該平台）
+//?platform= switch | steam | xbox | ps | free（選填，只查該平台）
 //?limit= 每平台最多回幾款（選填，預設 5，夾在 1～10）
 //
 // 各平台來源（2026-12-02 實測）：
@@ -30,6 +30,13 @@
 // （getCachedPsDeals，優惠分類 sales30，只收折扣 ≥50%、約 1621 款）。
 // 限制：只找得到折扣 ≥50% 的 PS 遊戲；PS 清單沒有截止日，
 // sale_end 一律 null。
+// 免費遊戲：lib/free-games.ts（Epic 官方＋GamerPower 聚合，
+// Steam／IndieGala／itch.io／GOG），每小時快取
+// （lib/cached-data.ts getCachedFreeGames）。進行中＋下週預告
+// 都比對；本體排前面、DLC 排後面（清單裡 DLC 居多，但完整遊戲
+// 也有 20 款以上）。回傳 is_free=true、price_twd=0、
+// discount_pct=100，領取截止日見 sale_end（subLine 轉 ISO），
+// 原價是美金（worth），不換算台幣、放 claim_info 原文。
 //
 // 單一來源失敗不拖垮整支 API（Promise.allSettled＋個別逾時，
 // 失敗的來源在 sources 標 error、其餘照常回傳）。
@@ -38,6 +45,7 @@
 // ============================================================================
 import { NextResponse, type NextRequest} from "next/server";
 import {
+getCachedFreeGames,
 getCachedPsDeals,
 getCachedXboxConsoleDeals,
 getCachedXboxPcDeals,
@@ -49,11 +57,11 @@ import type { DealsCarouselItem} from "@/lib/deals-carousel";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-export type SearchPlatform = "switch" | "steam" | "xbox" | "ps";
+export type SearchPlatform = "switch" | "steam" | "xbox" | "ps" | "free";
 
 export interface SearchResultItem {
 platform: SearchPlatform;
-/** 顯示用平台名：Switch／Steam／Xbox 家機／Xbox 電腦／XBOX雙平台／PS */
+/** 顯示用平台名：Switch／Steam／Xbox 家機／Xbox 電腦／XBOX雙平台／PS／Epic 免費／Steam 免費… */
 platform_label: string;
 title: string;
 title_en: string | null;
@@ -70,6 +78,14 @@ sale_end: string | null;
 country: string | null;
 is_historical_low: boolean;
 url: string;
+/** 免費領取（免費遊戲來源才有）：price_twd=0、discount_pct=100 */
+is_free?: boolean;
+/** 免費遊戲的本體／DLC（免費來源才有；清單裡 DLC 居多） */
+kind?: "game" | "dlc";
+/** 免費狀態：now＝領取中、upcoming＝下週預告（免費來源才有） */
+free_status?: "now" | "upcoming";
+/** 領取資訊原文（原價美金＋截止日＋備註，例如「原價 $19.99 · 免費領取至 2026/12/04 23:59（剩 2 天）」） */
+claim_info?: string | null;
 }
 
 type SourceStatus = "ok" | "error" | "skipped";
@@ -95,7 +111,7 @@ return Math.max(1, Math.min(10, Math.floor(n)));
 function parsePlatform(raw: string | null): SearchPlatform | null {
 if (raw == null) return null;
 const v = raw.trim().toLowerCase();
-if (v === "switch" || v === "steam" || v === "xbox" || v === "ps") return v;
+if (v === "switch" || v === "steam" || v === "xbox" || v === "ps" || v === "free") return v;
 return null;
 }
 
@@ -450,6 +466,117 @@ return `PS${sub}`;
 }
 
 // ---------------------------------------------------------------------------
+// 免費遊戲：每小時快取的免費領取清單（Epic＋GamerPower）
+// ---------------------------------------------------------------------------
+/** 本體／DLC：freeKinds 含 dlc／console-dlc 就是 DLC，其餘是完整遊戲。 */
+function freeKindOf(it: DealsCarouselItem): "game" | "dlc" {
+return (it.freeKinds ?? []).some(
+(k) => k === "dlc" || k === "console-dlc"
+)
+? "dlc"
+: "game";
+}
+
+/** 顯示標籤：Epic 免費／Steam 免費／GOG 免費／itch.io 免費／PC 免費／
+ *  主機免費；下週預告用「即將免費」；DLC 後面加「・DLC」。 */
+function freeLabel(it: DealsCarouselItem, upcoming: boolean): string {
+const suffix = upcoming ? "即將免費" : "免費";
+let base: string;
+if (it.source === "epic") {
+base = "Epic";
+} else {
+const m = /\((Epic Games|Steam|GOG|itch\.io|IndieGala|Stove)\)/i.exec(it.title);
+if (m) {
+const s = m[1].toLowerCase();
+base =
+s === "epic games" ? "Epic" : s === "itch.io" ? "itch.io" : m[1];
+} else {
+const cm = /主機：([^·]+)/.exec(it.subLine ?? "");
+base = cm ? cm[1].trim() : "PC";
+}
+}
+return `${base} ${suffix}${freeKindOf(it) === "dlc" ? "・DLC" : ""}`;
+}
+
+/** subLine「免費領取至 2026/12/04 00:00（剩 2 天）」→ ISO（台北時間轉 UTC）。
+ *  注意：formatTaipei 的日期與時間之間是 U+2009 細空格，不是一般空白，
+ *  所以日期與時間之間用 \s 比對（\s 含 U+2009）。 */
+function parseClaimEnd(subLine: string | null): string | null {
+if (!subLine) return null;
+const m = /免費領取至 (\d{4})\/(\d{1,2})\/(\d{1,2})\s(\d{1,2}):(\d{2})/.exec(subLine);
+if (!m) return null;
+return new Date(
+Date.UTC(
+Number(m[1]),
+Number(m[2]) - 1,
+Number(m[3]),
+Number(m[4]) - 8,
+Number(m[5])
+)
+).toISOString();
+}
+
+function mapFreeItem(
+it: DealsCarouselItem,
+upcoming: boolean
+): SearchResultItem {
+const worth =
+it.priceLine.startsWith("原價") ? it.priceLine : null;
+const claimParts = [worth, it.subLine].filter(
+(x): x is string => typeof x === "string" && x.length > 0
+);
+return {
+platform: "free",
+platform_label: freeLabel(it, upcoming),
+title: it.title,
+title_en: null,
+price_twd: 0,
+original_twd: null,
+discount_pct: 100,
+on_sale: false,
+is_free: true,
+kind: freeKindOf(it),
+free_status: upcoming ? "upcoming" : "now",
+sale_end: upcoming ? null : parseClaimEnd(it.subLine),
+country: null,
+is_historical_low: false,
+claim_info: claimParts.length > 0 ? claimParts.join(" · ") : null,
+url: it.url,
+};
+}
+
+async function searchFree(
+q: string,
+limit: number
+): Promise<SearchResultItem[]> {
+const data = await getCachedFreeGames();
+const needle = normalizeTitle(q);
+const match = (it: DealsCarouselItem) =>
+normalizeTitle(it.title).includes(needle);
+// 本體排前面、DLC 排後面；同類按截止日近→遠（sortKey＝截止日毫秒）。
+const byDeadline = (a: DealsCarouselItem, b: DealsCarouselItem) =>
+a.sortKey - b.sortKey;
+const currentGames = data.current
+.filter((it) => match(it) && freeKindOf(it) === "game")
+.sort(byDeadline);
+const currentDlcs = data.current
+.filter((it) => match(it) && freeKindOf(it) === "dlc")
+.sort(byDeadline);
+const upcomingGames = data.upcoming
+.filter((it) => match(it) && freeKindOf(it) === "game")
+.sort(byDeadline);
+const upcomingDlcs = data.upcoming
+.filter((it) => match(it) && freeKindOf(it) === "dlc")
+.sort(byDeadline);
+return [
+...currentGames.map((it) => mapFreeItem(it, false)),
+...currentDlcs.map((it) => mapFreeItem(it, false)),
+...upcomingGames.map((it) => mapFreeItem(it, true)),
+...upcomingDlcs.map((it) => mapFreeItem(it, true)),
+].slice(0, limit);
+}
+
+// ---------------------------------------------------------------------------
 // Route
 // ---------------------------------------------------------------------------
 export async function GET(request: NextRequest) {
@@ -460,7 +587,7 @@ return NextResponse.json(
 {
 ok: false,
 error: "缺少 q 參數（例如 /api/search?q=薩爾達）",
-usage: "/api/search?q=遊戲名&platform=switch|steam|xbox|ps&limit=5",
+usage: "/api/search?q=遊戲名&platform=switch|steam|xbox|ps|free&limit=5",
 },
 { status: 400}
 );
@@ -476,7 +603,7 @@ if (params.get("platform")!= null && onlyPlatform == null) {
 return NextResponse.json(
 {
 ok: false,
-error: "platform 參數不正確（請用 switch / steam / xbox / ps）",
+error: "platform 參數不正確（請用 switch / steam / xbox / ps / free）",
 },
 { status: 400}
 );
@@ -491,6 +618,7 @@ switch: wanted("switch")? "error": "skipped",
 steam: wanted("steam")? "error": "skipped",
 xbox: wanted("xbox")? "error": "skipped",
 ps: wanted("ps")? "error": "skipped",
+free: wanted("free")? "error": "skipped",
 };
 
 const jobs: Promise<SearchResultItem[]>[] = [];
@@ -510,6 +638,10 @@ jobs.push(withTimeout(searchXbox(q, limit), DEALS_TIMEOUT_MS));
 if (wanted("ps")) {
 jobPlatforms.push("ps");
 jobs.push(withTimeout(searchPs(q, limit), DEALS_TIMEOUT_MS));
+}
+if (wanted("free")) {
+jobPlatforms.push("free");
+jobs.push(withTimeout(searchFree(q, limit), DEALS_TIMEOUT_MS));
 }
 
 const settled = await Promise.allSettled(jobs);
@@ -541,7 +673,7 @@ count: results.length,
 results,
 sources,
 note:
-"Xbox 只找得到目前在台灣特價中的遊戲；PS 只找得到折扣 ≥50% 的遊戲；Steam／PS 沒有特價截止日。Switch 任何遊戲都查得到，台灣價優先。",
+"免費遊戲（Epic＋GamerPower，領取中優先、本體優先、DLC 在後）排在最前面；Xbox 只找得到目前在台灣特價中的遊戲；PS 只找得到折扣 ≥50% 的遊戲；Steam／PS 沒有特價截止日。Switch 任何遊戲都查得到，台灣價優先。",
 fetched_at: new Date().toISOString(),
 },
 {

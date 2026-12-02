@@ -282,7 +282,7 @@ const getCachedGamePassNewPc = unstable_cache(
 
 import { fetchPsPlusNew, type PsPlusNewData } from "./ps-plus";
 
-import { fetchFreeGames } from "./free-games";
+import { fetchFreeGames, type FreeGamesData } from "./free-games";
 import { isConsoleFreeItem } from "./deals-carousel";
 import type { DealsCarouselItem } from "./deals-carousel";
 
@@ -315,6 +315,24 @@ export const getCachedConsoleFreeGames = unstable_cache(
   },
   ["console-free-games-v1"],
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["console-free-games"] }
+);
+
+/** 全部免費遊戲（PC＋家機，/api/search 免費來源用；/deals 與 /console
+ *  免費區用同一份 fetchFreeGames、各自的快取 key）。
+ *  2026-12-02 新增：LINE 機器人查價也要回免費領取資訊，Epic 官方＋
+ *  GamerPower 聚合（Steam／IndieGala／itch.io／GOG），每小時更新。
+ *  0 款不拋錯（檔期外可能真的 0 款），只回空陣列；抓取失敗也回空陣列、
+ *  不拖垮搜尋（跟 getCachedConsoleFreeGames 同一套做法）。 */
+export const getCachedFreeGames = unstable_cache(
+  async (): Promise<FreeGamesData> => {
+    return fetchFreeGames().catch(() => ({
+      current: [] as DealsCarouselItem[],
+      upcoming: [] as DealsCarouselItem[],
+      fetchedAt: new Date().toISOString(),
+    }));
+  },
+  ["free-games-v1"],
+  { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["free-games"] }
 );
 
 /** PS Plus 本月新進（/console 家機頁 PS PLUS 分頁，伺服器端抓取、
