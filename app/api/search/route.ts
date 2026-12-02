@@ -3,9 +3,10 @@
 // ----------------------------------------------------------------------------
 // 給 LINE 機器人（或任何外部程式）用：一支 endpoint 同時查四個平台，
 // 回統一 JSON，不用分別打四個來源。
-//?q= 遊戲名（必填，中／英文皆可，Switch 同時比對中文與英文標題）
+//?q= 遊戲名（必填，中／英文皆可，Switch 同時比對中文與英文標題；
+// platform=free 時可不帶 q，直接回免費遊戲清單）
 //?platform= switch | steam | xbox | ps | free（選填，只查該平台）
-//?limit= 每平台最多回幾款（選填，預設 5，夾在 1～10）
+//?limit= 每平台最多回幾款（選填，預設 5，夾在 1～20）
 //
 // 各平台來源（2026-12-02 實測）：
 // Switch：Supabase games／prices 表（公開唯讀 anon key，見
@@ -103,9 +104,10 @@ const STEAM_TIMEOUT_MS = 20_000;
 const DEALS_TIMEOUT_MS = 35_000;
 
 function clampLimit(raw: string | null): number {
+if (raw == null || raw.trim() === "") return 5;
 const n = Number(raw);
 if (!Number.isFinite(n)) return 5;
-return Math.max(1, Math.min(10, Math.floor(n)));
+return Math.max(1, Math.min(20, Math.floor(n)));
 }
 
 function parsePlatform(raw: string | null): SearchPlatform | null {
@@ -551,6 +553,8 @@ limit: number
 ): Promise<SearchResultItem[]> {
 const data = await getCachedFreeGames();
 const needle = normalizeTitle(q);
+// q 為空時 match 全過（normalizeTitle("").includes 永遠 true），
+// 所以 platform=free 不帶 q 就是整份免費清單。
 const match = (it: DealsCarouselItem) =>
 normalizeTitle(it.title).includes(needle);
 // 本體排前面、DLC 排後面；同類按截止日近→遠（sortKey＝截止日毫秒）。
@@ -582,22 +586,6 @@ return [
 export async function GET(request: NextRequest) {
 const params = request.nextUrl.searchParams;
 const q = (params.get("q")?? "").trim();
-if (!q) {
-return NextResponse.json(
-{
-ok: false,
-error: "缺少 q 參數（例如 /api/search?q=薩爾達）",
-usage: "/api/search?q=遊戲名&platform=switch|steam|xbox|ps|free&limit=5",
-},
-{ status: 400}
-);
-}
-if (q.length > 100) {
-return NextResponse.json(
-{ ok: false, error: "q 太長（最多 100 字）"},
-{ status: 400}
-);
-}
 const onlyPlatform = parsePlatform(params.get("platform"));
 if (params.get("platform")!= null && onlyPlatform == null) {
 return NextResponse.json(
@@ -605,6 +593,24 @@ return NextResponse.json(
 ok: false,
 error: "platform 參數不正確（請用 switch / steam / xbox / ps / free）",
 },
+{ status: 400}
+);
+}
+// q 必填，例外：platform=free 時不帶 q＝直接回免費遊戲清單
+// （LINE 機器人用整份清單推薦，不用再拿遊戲名抽樣查）。
+if (!q && onlyPlatform !== "free") {
+return NextResponse.json(
+{
+ok: false,
+error: "缺少 q 參數（例如 /api/search?q=薩爾達；platform=free 時可不帶 q）",
+usage: "/api/search?q=遊戲名&platform=switch|steam|xbox|ps|free&limit=20",
+},
+{ status: 400}
+);
+}
+if (q.length > 100) {
+return NextResponse.json(
+{ ok: false, error: "q 太長（最多 100 字）"},
 { status: 400}
 );
 }
