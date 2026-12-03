@@ -6,11 +6,12 @@ import Link from "next/link";
 import { createSupabaseBrowserClient } from "@/lib/supabase-client";
 
 /** /home 首頁斜切抽屜選單（2026-11-23 shawn 定）。
- *  左邊是斜切品牌板（SGS logo＋標語），右邊是五個選單；
+ *  左邊是斜切品牌板（SGS logo＋標語），右邊是六個選單；
  *  第一排「會員登入」→ /login?next=/home（首頁不顯示上方導覽列，登入入口在這裡），
  *  點了直接進登入頁、不開抽屜（2026-11-25 shawn：抽屜裡的「前往登入」不好按）；
  *  再來 SWITCH → /switch-price、PC GAMES → /deals、
- *  GAMING CONSOLE → /console、關於我 → /about（第五格，2026-11-26 從
+ *  GAMING CONSOLE → /console、今天玩什麼？ → /gacha（第五格，遊戲扭蛋，
+ *  沒有預覽、不開抽屜，點了直接進頁面）、關於我 → /about（第六格，2026-11-26 從
  *  展開面板拉出來獨立成頁，點了直接進頁面、不再跳到封面；滑過去
  *  照樣展開預覽，跟其他選單一樣）。
  *  hover／點按其他選單時，品牌板像抽屜一樣被抽走（向左滑出＋微斜），
@@ -44,7 +45,7 @@ export interface HomePreviews {
   console: HomePreviewItem[];
 }
 
-type MenuKey = "login" | "switch" | "pc" | "console" | "about";
+type MenuKey = "login" | "switch" | "pc" | "console" | "gacha" | "about";
 
 /** 關抽屜前的停頓（毫秒）：滑鼠離開選單／預覽區後先等一下，
  *  避免在兩個區域之間移動時閃爍、也做出「停在那裡」的感覺。 */
@@ -138,6 +139,29 @@ const MENU: {
         <path d="M8 10.5v3M6.5 12h3" />
         <circle cx="16" cy="11" r="0.8" fill="currentColor" stroke="none" />
         <circle cx="18" cy="13" r="0.8" fill="currentColor" stroke="none" />
+      </svg>
+    ),
+  },
+  {
+    key: "gacha",
+    href: "/gacha",
+    title: "今天玩什麼？",
+    sub: "遊戲扭蛋 · 隨機推薦一款好遊戲",
+    icon: (
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <rect x="3" y="3" width="18" height="18" rx="4" />
+        <circle cx="8.5" cy="8.5" r="1.1" fill="currentColor" stroke="none" />
+        <circle cx="15.5" cy="8.5" r="1.1" fill="currentColor" stroke="none" />
+        <circle cx="12" cy="12" r="1.1" fill="currentColor" stroke="none" />
+        <circle cx="8.5" cy="15.5" r="1.1" fill="currentColor" stroke="none" />
+        <circle cx="15.5" cy="15.5" r="1.1" fill="currentColor" stroke="none" />
       </svg>
     ),
   },
@@ -377,10 +401,11 @@ export default function HomeMenu({ previews }: { previews: HomePreviews }) {
 
   /** 觸控裝置點連結：第一次點先展開預覽、留在本頁，
    *  已經展開時再點才真的進連結；手機寬度不攔截、直接進連結，
-   *  桌機 hover 不受影響。會員登入不攔截：點了直接進 /login。 */
+   *  桌機 hover 不受影響。會員登入與今天玩什麼？不攔截：點了直接進連結。 */
   const handleLinkClick = (key: MenuKey, e: MouseEvent) => {
     if (
       key !== "login" &&
+      key !== "gacha" &&
       typeof window !== "undefined" &&
       window.matchMedia("(hover: none)").matches &&
       !isMobileWidth()
@@ -455,16 +480,16 @@ export default function HomeMenu({ previews }: { previews: HomePreviews }) {
           );
           const common = {
             className: `home-menu-item${isActive ? " is-active" : ""}`,
-            /* 會員登入不開抽屜：hover／focus 也不展開預覽，點了直接進 /login。
-             * 手機寬度不展開預覽：點按時 hover／focus 的合成事件
-             *  也不要先把預覽展開、把頁面拉長。
+            /* 會員登入與今天玩什麼？不開抽屜：hover／focus 也不展開預覽，
+             * 點了直接進連結。手機寬度不展開預覽：點按時 hover／focus 的合成事件
+             * 也不要先把預覽展開、把頁面拉長。
              * 關於我現在是連到 /about 的連結（2026-11-26），跟其他選項一樣
-             *  滑過去就展開預覽、點了進頁面，不再是開關面板的按鈕。 */
+             * 滑過去就展開預覽、點了進頁面，不再是開關面板的按鈕。 */
             onMouseEnter: () => {
-              if (item.key !== "login" && !isMobileWidth()) open(item.key);
+              if (item.key !== "login" && item.key !== "gacha" && !isMobileWidth()) open(item.key);
             },
             onFocus: () => {
-              if (item.key !== "login" && !isMobileWidth()) open(item.key);
+              if (item.key !== "login" && item.key !== "gacha" && !isMobileWidth()) open(item.key);
             },
           };
           return (
