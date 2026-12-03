@@ -1,12 +1,25 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
 import SiteHeader from "@/components/SiteHeader";
 import Link from "next/link";
 import "./globals.css";
 
+export const viewport: Viewport = {
+  themeColor: "#050816",
+};
+
 export const metadata: Metadata = {
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "Shawn Game Studio",
+  },
   description:
     "Switch 跨區比價、PC 與家機特價、NSO 會員跨區比價、歷史低價：價格取自各官方商店公開資料。",
+  icons: {
+    apple: "/icons/apple-touch-icon.png",
+    icon: "/icons/icon-192.png",
+  },
   metadataBase: new URL("https://shawn-game-studio.vercel.app"),
   openGraph: {
     description:

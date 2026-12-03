@@ -1,5 +1,6 @@
 {
   "dependencies": {
+    "@serwist/next": "^9.6.0",
     "@supabase/ssr": "^0.5.2",
     "@supabase/supabase-js": "^2.45.4",
     "next": "^14.2.5",
@@ -11,6 +12,7 @@
     "@types/node": "^20.14.12",
     "@types/react": "^18.3.3",
     "@types/react-dom": "^18.3.0",
+    "serwist": "^9.6.0",
     "typescript": "^5.5.4"
   },
   "name": "shawn-game-studio",
@@ -31,10 +33,10 @@
     "fetch-region-prices": "node scripts/fetch-region-prices.mjs",
     "merge-region-prices": "node scripts/merge-region-prices.mjs",
     "verify-region-ids": "node scripts/verify-region-ids.mjs",
-  "verify-refresh-slices": "node scripts/verify-refresh-slices.mjs",
-  "verify-catalog-sync": "node scripts/verify-catalog-sync.mjs",
-  "probe-storefront-prices": "node scripts/probe-storefront-prices.mjs",
-  "probe-price-fields": "node scripts/probe-price-fields.mjs"
+    "verify-refresh-slices": "node scripts/verify-refresh-slices.mjs",
+    "verify-catalog-sync": "node scripts/verify-catalog-sync.mjs",
+    "probe-storefront-prices": "node scripts/probe-storefront-prices.mjs",
+    "probe-price-fields": "node scripts/probe-price-fields.mjs"
   },
   "version": "0.1.0"
 }

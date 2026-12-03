@@ -27,3 +27,7 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# PWA: Serwist 產生的 service worker（建置時產生，不進版控）
+/public/sw.js
+/public/sw.js.map
