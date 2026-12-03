@@ -2819,3 +2819,106 @@ table.price-table {
   }
 }
 
+
+/* ---------- 今天玩什麼？（/gacha）賽博風（2026-12-04） ----------
+ *  延伸站上現有的賽博龐克語言（深藍黑 #050816＋電光青 #00f0ff＋斜切邊），
+ *  不另起一套。平台色跟遊戲影片同一套：不限 SGS 青、Switch 任天堂紅、
+ *  Steam 電腦白、PS 藍、Xbox 綠、免費黃；由 GachaClient 用 --pc／
+ *  --pc-soft／--pc-glow 三個 CSS 變數帶進來，選中才亮色。 */
+.gacha-shell {
+  background-image:
+    linear-gradient(rgba(0, 240, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0, 240, 255, 0.035) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+.gacha-kicker {
+  color: var(--cyan);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 4px;
+  margin: 18px 0 2px;
+  text-shadow: 0 0 12px rgba(0, 240, 255, 0.6);
+}
+
+.gacha-title {
+  background: linear-gradient(90deg, #fff, var(--cyan) 60%, #0090ff);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 12px rgba(0, 240, 255, 0.35));
+  font-size: 26px;
+  margin: 0 0 4px;
+}
+
+/* 平台 chips：未選中維持暗色低調、只留一顆平台色小圓點；
+ * 選中時亮起該平台色（邊框＋底色暈染＋光暈＋文字同色）。 */
+.gacha-chip {
+  align-items: center;
+  display: inline-flex;
+  gap: 7px;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease,
+    background 0.15s ease,
+    color 0.15s ease;
+}
+
+.gacha-chip .gacha-dot {
+  background: var(--pc, var(--cyan));
+  border-radius: 50%;
+  box-shadow: 0 0 6px var(--pc, var(--cyan));
+  flex-shrink: 0;
+  height: 8px;
+  width: 8px;
+}
+
+.gacha-chip:hover {
+  border-color: var(--pc, var(--cyan));
+}
+
+.gacha-chip.active {
+  background: linear-gradient(135deg, var(--pc-soft, rgba(0, 240, 255, 0.18)), transparent 70%);
+  border-color: var(--pc, var(--cyan));
+  box-shadow:
+    0 0 14px var(--pc-glow, rgba(0, 240, 255, 0.45)),
+    inset 0 0 12px var(--pc-soft, rgba(0, 240, 255, 0.18));
+  color: var(--pc, var(--cyan));
+  font-weight: 700;
+}
+
+/* 霓虹抽獎按鈕：斜切角（跟首頁品牌板同一套斜切語言）＋青色漸層＋光暈。 */
+.gacha-draw {
+  clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
+  box-shadow:
+    0 0 18px rgba(0, 240, 255, 0.45),
+    0 0 42px rgba(0, 144, 255, 0.25);
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  padding: 12px 28px;
+}
+
+.gacha-draw:hover:not(:disabled) {
+  filter: brightness(1.15);
+}
+
+.gacha-draw:disabled {
+  box-shadow: none;
+  opacity: 0.6;
+}
+
+/* 再抽按鈕：暗底＋青色細邊，hover 才亮。 */
+.gacha-retry:hover {
+  border-color: var(--cyan);
+  box-shadow: 0 0 12px rgba(0, 240, 255, 0.3);
+}
+
+/* 預算／折扣輸入框：聚焦時青色光暈。 */
+.gacha-input:focus {
+  border-color: var(--cyan);
+  box-shadow:
+    0 0 0 1px var(--cyan),
+    0 0 14px rgba(0, 240, 255, 0.25);
+  outline: none;
+}

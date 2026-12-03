@@ -14,6 +14,7 @@
 // 的 1 小時快取：shawn 跑完 migration＋回填後，相關內容立刻出現。
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { resolveCoverUrl } from "./data";
+import { isPornTitle } from "./adult-filter";
 import type {
   Game,
   RelatedGameGroups,
@@ -56,7 +57,10 @@ function sortItems(items: RelatedGameItem[]): RelatedGameItem[] {
 
 export async function fetchRelatedGames(
   db: SupabaseClient,
-  gameId: string
+  gameId: string,
+  // 預設隱藏色情遊戲（2026-12-04 全站規則）；詳情頁本身不擋，
+  // 但「相關內容」是被動出現的推薦，照列表規則過濾。
+  hideAdult = true
 ): Promise<RelatedGameGroups> {
   try {
     // 兩邊都查：related_game_id＝我（我的子項＋edition 另一邊），
@@ -185,6 +189,8 @@ export async function fetchRelatedGames(
       for (const [id, type] of m) {
         const g = gameById.get(id);
         if (!g) continue;
+        if (hideAdult && (isPornTitle(g.title_zh) || isPornTitle(g.title_en)))
+          continue;
         result[group].push({
           id: g.id,
           slug: g.slug,

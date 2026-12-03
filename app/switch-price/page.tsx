@@ -26,6 +26,7 @@ import {
   visibleScopeString,
 } from "@/lib/countries";
 import { isAdminEmail } from "@/lib/admin";
+import { ADULT_COOKIE_NAME, isShowAdultCookieValue } from "@/lib/adult-filter";
 import HomeClient from "@/components/HomeClient";
 
 // Switch 比價牆（2026-11-23 從 / 搬到 /switch-price；/ 導向 /home）。
@@ -129,6 +130,12 @@ export default async function HomePage({
   const cookieVisible = parseVisibleCountriesCookie(
     cookieStore.get(VISIBLE_COUNTRIES_COOKIE)?.value
   );
+  // 成人 opt-in（2026-12-04）：cookie sgs_show_adult=1 才顯示色情遊戲，
+  // 預設隱藏。hideAdult 進快取 key，不同設定不會共用同一份快取。
+  const showAdult = isShowAdultCookieValue(
+    cookieStore.get(ADULT_COOKIE_NAME)?.value
+  );
+  const hideAdult = !showAdult;
   const serverVisibleScope = visibleScopeString(
     cookieVisible ?? DEFAULT_VISIBLE_CODES
   );
@@ -164,6 +171,7 @@ export default async function HomePage({
     getCachedGamesPagePublic({
       ...params,
       visibleCountries: cookieVisible ?? undefined,
+      hideAdult,
       mineIds,
       excludePurchasedIds,
     }),
@@ -173,7 +181,7 @@ export default async function HomePage({
     // 四格入口卡片的數字（2026-11-24 從舊首頁 f390ff07 還原）：用各列表頁
     // 現有的快取 getter 取第 1 頁，只用 total；失敗時拋錯，接住後顯示
     // 「資料準備中」／「資料補充中」，不能拖垮整面牆。
-    getCachedNearLowPage(1).catch(() => ({
+    getCachedNearLowPage(1, undefined, hideAdult).catch(() => ({
       games: [],
       ratios: {},
       total: 0,
@@ -181,7 +189,7 @@ export default async function HomePage({
       totalPages: 0,
       error: "查詢失敗",
     })),
-    getCachedUpcomingPage(1).catch(() => ({
+    getCachedUpcomingPage(1, hideAdult).catch(() => ({
       games: [],
       total: 0,
       page: 1,
@@ -189,7 +197,7 @@ export default async function HomePage({
       hasAnyReleaseDate: false,
       unavailable: true,
     })),
-    getCachedHistoricalLowPage(1).catch(() => ({
+    getCachedHistoricalLowPage(1, undefined, hideAdult).catch(() => ({
       games: [],
       total: 0,
       page: 1,
@@ -300,6 +308,7 @@ export default async function HomePage({
         loggedInUserId={user?.id ?? null}
         isAdmin={isAdminEmail(user?.email)}
         serverVisibleScope={serverVisibleScope}
+        showAdult={showAdult}
       />
       </div>
     </>

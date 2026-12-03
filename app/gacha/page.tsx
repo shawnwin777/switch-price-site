@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import GachaClient from "@/components/GachaClient";
+import { ADULT_COOKIE_NAME, isShowAdultCookieValue } from "@/lib/adult-filter";
 
 export const metadata: Metadata = {
   title: "今天玩什麼？｜Shawn Game Studio",
@@ -8,5 +10,9 @@ export const metadata: Metadata = {
 };
 
 export default function GachaPage() {
-  return <GachaClient />;
+  // 成人 opt-in（2026-12-04）：cookie sgs_show_adult=1 才抽色情遊戲，預設不抽。
+  const showAdult = isShowAdultCookieValue(
+    cookies().get(ADULT_COOKIE_NAME)?.value
+  );
+  return <GachaClient showAdult={showAdult} />;
 }

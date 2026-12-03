@@ -18,6 +18,7 @@ import type { GameWithPrices } from "@/lib/types";
 import GameCard from "./GameCard";
 import CountrySettings from "./CountrySettings";
 import SaleBanner from "./SaleBanner";
+import AdultToggle from "./AdultToggle";
 
 const BLOCKED_KEY = "spc-blocked-countries";
 
@@ -59,6 +60,7 @@ export default function HomeClient({
   loggedInUserId,
   isAdmin,
   serverVisibleScope,
+  showAdult,
 }: {
   games: GameWithPrices[];
   total: number;
@@ -74,6 +76,8 @@ export default function HomeClient({
   /** 伺服器端這次查詢用的可見國家範圍（"ALL" 或逗號代碼，見 app/page.tsx）；
    *  瀏覽器端拿它比對 localStorage 的設定，不一致時寫 cookie 並重整。 */
   serverVisibleScope: string;
+  /** 伺服器端從 cookie 讀到的「顯示色情遊戲」狀態（2026-12-04）。 */
+  showAdult: boolean;
 }) {
   const router = useRouter();
   // 篩選／分頁換頁是伺服器端重新抓資料，約 1–2 秒。包進 useTransition，
@@ -431,6 +435,7 @@ export default function HomeClient({
             />
             排除已購買{userId ? "" : "（需登入）"}
           </label>
+          <AdultToggle showAdult={showAdult} />
           <span className="muted">
             共 {total} 款
             {totalPages > 0 && ` · 第 ${page} / ${totalPages} 頁`}

@@ -29,8 +29,14 @@
 //   由該 API 處理；免費 DLC 也可領取，排在本體後面補位。
 // ============================================================================
 import { NextResponse, type NextRequest } from "next/server";
+import { cookies } from "next/headers";
 import { createPublicClient } from "@/lib/supabase-public";
 import { resolveCoverUrl, PLACEHOLDER_COVER } from "@/lib/data";
+import {
+  isPornTitle,
+  ADULT_COOKIE_NAME,
+  isShowAdultCookieValue,
+} from "@/lib/adult-filter";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -92,6 +98,9 @@ interface GachaOptions {
   discMin: number | null;
   low: boolean;
   exclude: Set<string>;
+  /** 預設 true＝不抽色情遊戲；使用者勾選「顯示色情遊戲（18+）」
+   *  時為 false。 */
+  hideAdult: boolean;
 }
 
 interface PriceRow {
@@ -235,29 +244,28 @@ function isFutureSaleEnd(saleEnd: string | null | undefined): boolean {
 
 /** 搜尋結果沒有 product_type，只能用保守的標題特徵擋明顯的單獨 DLC。
  *  Switch DB 抽樣走 product_type（見 sampleSwitch），不用這套。
- *  組合包／豪華版／完全版不排除（含本體）。 */
+ *  組合包／豪華版／完全版不排除（含本體）。
+ *  2026-12-04 補：Art Book／畫集／畫冊／設定集／裝飾品套裝（實測
+ *  從全平台扭蛋溜進來的 DLC），並對照 LINE V5.8 isFullGame 補齊
+ *  升級套件／賽季通行證／資料片／擴展包／附加內容／下載內容／點數包
+ *  ／map pack／booster pack／year pass／遊戲幣（V-Bucks 等）。 */
 const DLC_TITLE_RE =
-  /(?:\bdlc\b|add[\s-]?ons?|追加內容|追加内容|追加劇情|追加角色|追加關卡|追加任務|追加地圖|追加服裝|追加道具|追加武器|劇情發布|季票|擴充包|擴充內容|擴張包|升級包|角色(?:包|套組)|造型(?:包|套組)|服裝(?:包|套組)|武器(?:包|套組)|道具(?:包|套組)|原聲帶|虛擬貨幣|試玩版|\bdemo\b|\btrial\b|season pass|expansion(?: pack| pass)?|upgrade pack|character pass|fighter'?s? pass|costume pack|skin pack|weapon pack|soundtrack|battle pass|starter pack|currency pack)/i;
+  /(?:\bdlc\b|add[\s-]?ons?|追加內容|追加内容|追加劇情|追加角色|追加關卡|追加任務|追加地圖|追加服裝|追加道具|追加武器|劇情發布|季票|賽季通行證|戰鬥通行證|擴充(?:包|內容|通行證)|擴張包|擴展(?:包|內容)|升級(?:包|通行證|套件|內容)|資料片|附加(?:內容|包)|下載內容|角色(?:包|套組|套裝)|造型(?:包|套組|套裝)|服裝(?:包|套組|套裝)|武器(?:包|套組|套裝)|道具(?:包|套組|套裝)|裝飾品?(?:包|套組|套裝)|原聲帶|虛擬貨幣|點數包|畫集|畫冊|設定集|art ?book|試玩版|\bdemo\b|\btrial\b|season pass|expansion(?: pack| pass)?|upgrade (?:pack|kit|bundle)|character pass|fighter'?s? pass|fighters pass|year \d+ pass|costume pack|skin pack|weapon pack|map pack|booster pack|soundtrack|battle pass|starter pack|currency pack|v-bucks|cod points|fc points|madden points|robux|minecoins)/i;
 
-function searchEligible(x: SearchResultItem): boolean {
+function searchEligible(x: SearchResultItem, hideAdult = true): boolean {
   const price = moneyValue(x.price_twd);
   if (price === null) return false;
   if (!isFutureSaleEnd(x.sale_end)) return false;
   if (DLC_TITLE_RE.test(x.title)) return false;
-  if (isPornTitle(x.title) || isPornTitle(x.title_en)) return false;
+  if (hideAdult && (isPornTitle(x.title) || isPornTitle(x.title_en)))
+    return false;
   return true;
 }
 
-/** 色情遊戲標題特徵（只擋色情，不擋暴力等其他 18+ 內容）。
- *  2026-12-04 shawn 決定：扭蛋擋掉色情遊戲就好，其他 18+ 照常推薦。
- *  注意：標題看不出來的色情遊戲擋不到（DB 沒有分級欄位），例如
- *  Hidden Pleasure 這類標題乾淨的成人向作品。 */
-const PORN_TITLE_RE =
-  /(?:hentai|eroge|\bero\b|\bsex\b|\bsexy\b|porn|\br18\b|r-18|18\+|18禁|ecchi|\boppai\b|\bntr\b|futanari|ahegao|\berotic\b|\blewd\b|\bnude\b|nudity|\bstrip\b|エロ|色情|成人|情色|裸體|全裸|脫衣|巨乳|爆乳|調教|凌辱|痴漢|淫|援交|媚藥|性愛|做愛|露骨)/i;
-
-function isPornTitle(title: string | null | undefined): boolean {
-  return title != null && PORN_TITLE_RE.test(title);
-}
+// 色情標題特徵見 lib/adult-filter.ts（PORN_TITLE_RE，全站共用）。
+// 只擋色情，不擋暴力等其他 18+ 內容（2026-12-04 shawn 的決定）。
+// 注意：標題看不出來的色情遊戲擋不到（DB 沒有分級欄位），例如
+// Hidden Pleasure 這類標題乾淨的成人向作品。
 
 /** 全平台扭蛋的平台歸屬（V5.8 gachaPlatformMatch，改用搜尋 API 的
  *  platform／platform_label 判斷；Switch 2 只看標籤）。 */
@@ -483,7 +491,12 @@ async function sampleSwitch(
       const name = g.title_zh || g.title_en;
       if (!name) continue;
       // 色情遊戲不推薦（2026-12-04 shawn 決定；只擋色情，其他 18+ 照常）。
-      if (isPornTitle(g.title_zh) || isPornTitle(g.title_en)) continue;
+      // 使用者勾選「顯示色情遊戲（18+）」時（opts.hideAdult=false）照常抽。
+      if (
+        opts.hideAdult &&
+        (isPornTitle(g.title_zh) || isPornTitle(g.title_en))
+      )
+        continue;
       const price = moneyValue(r.price_twd);
       if (price === null) continue;
       candidates.push({
@@ -523,14 +536,14 @@ async function sampleFree(
     return [];
   }
   // 免費必須 is_free 且 0 元、特價未截止；API 已排本體優先、截止日近→遠。
-  // 色情遊戲不推薦（2026-12-04 shawn 決定）。
+  // 色情遊戲不推薦（2026-12-04 shawn 決定；勾選顯示時照常抽）。
   const eligible = rows.filter(
     (x) =>
       x.is_free === true &&
       moneyValue(x.price_twd) === 0 &&
       isFutureSaleEnd(x.sale_end) &&
-      !isPornTitle(x.title) &&
-      !isPornTitle(x.title_en)
+      (!opts.hideAdult ||
+        (!isPornTitle(x.title) && !isPornTitle(x.title_en)))
   );
   const deduped = [
     ...new Map(
@@ -579,7 +592,7 @@ async function sampleOtherPlatform(
           discountValue(x.discount_pct) < opts.discMin
         )
           continue;
-        if (!searchEligible(x)) continue;
+        if (!searchEligible(x, opts.hideAdult)) continue;
         pool.set(`${x.platform}|${x.title}`, x);
       }
     } catch {
@@ -615,7 +628,7 @@ async function sampleAllPlatforms(
         const rows = await searchApi(origin, term, apiPlatform(p), 20);
         success++;
         for (const x of rows) {
-          if (gachaPlatformMatch(x, p) && searchEligible(x)) {
+          if (gachaPlatformMatch(x, p) && searchEligible(x, opts.hideAdult)) {
             pool.set(`${p}|${x.title}`, x);
           }
         }
@@ -694,6 +707,12 @@ export async function GET(request: NextRequest) {
   }
 
   const low = params.get("low") === "1";
+  // 成人 opt-in（2026-12-04 全站擴充）：?adult=1 或 cookie sgs_show_adult=1
+  // 才抽色情遊戲；預設隱藏。扭蛋頁的勾選框用 ?adult=1 帶，cookie 是
+  // 跨頁的共用狀態（其他列表頁的勾選框也寫同一個 cookie）。
+  const showAdult =
+    params.get("adult") === "1" ||
+    isShowAdultCookieValue(cookies().get(ADULT_COOKIE_NAME)?.value);
   const exclude = new Set(
     (params.get("exclude") ?? "")
       .split(",")
@@ -702,7 +721,16 @@ export async function GET(request: NextRequest) {
       .slice(0, 150)
   );
 
-  const opts: GachaOptions = { platform, count, min, max, discMin, low, exclude };
+  const opts: GachaOptions = {
+    platform,
+    count,
+    min,
+    max,
+    discMin,
+    low,
+    exclude,
+    hideAdult: !showAdult,
+  };
   const notices: string[] = [];
   if ((min != null || max != null) && platform !== "switch" && platform !== "switch2") {
     notices.push(BUDGET_NOTICE);

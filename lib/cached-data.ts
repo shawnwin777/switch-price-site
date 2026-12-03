@@ -414,8 +414,8 @@ export const getCachedGamePublic = unstable_cache(
  *  有 2 筆收藏，頁面卻顯示「目前尚無排行資料」；getRanking 查詢
  *  失敗現在會拋錯（見 lib/data.ts），拋錯不會被快取。 */
 export const getCachedRanking = unstable_cache(
-  async (onlyOnSale: boolean, limit: number) =>
-    getRanking(createPublicClient(), onlyOnSale, limit),
+  async (onlyOnSale: boolean, limit: number, hideAdult = true) =>
+    getRanking(createPublicClient(), onlyOnSale, limit, hideAdult),
   ["ranking-v3"],
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["ranking"] }
 );
@@ -538,11 +538,16 @@ export const getCachedProductTypes = unstable_cache(
  *  error 卻是 null，殘缺結果被快取 1 小時；第 2 頁是另一筆快取，
  *  所以正常。key 換 v4 丟掉已中毒的第 1 頁快取，立刻重算。 */
 export const getCachedNearLowPage = unstable_cache(
-  async (page: number, country?: string): Promise<NearLowPageResult> => {
+  async (
+    page: number,
+    country?: string,
+    hideAdult = true
+  ): Promise<NearLowPageResult> => {
     const result = await fetchNearLowPagePublic(
       createPublicClient(),
       page,
-      country
+      country,
+      hideAdult
     );
     if (result.error) throw new Error(result.error);
     // 範圍內頁碼（page <= totalPages）總數 > 0 卻 0 款，是殘缺結果：
@@ -572,8 +577,12 @@ export const getCachedNearLowPage = unstable_cache(
  *  的空結果（跟 /near-low 同一個教訓）；頁面端 try/catch 接住後照樣
  *  顯示「資料補充中」，畫面不變。 */
 export const getCachedUpcomingPage = unstable_cache(
-  async (page: number): Promise<UpcomingPageResult> => {
-    const result = await fetchUpcomingPagePublic(createPublicClient(), page);
+  async (page: number, hideAdult = true): Promise<UpcomingPageResult> => {
+    const result = await fetchUpcomingPagePublic(
+      createPublicClient(),
+      page,
+      hideAdult
+    );
     if (result.unavailable) {
       throw new Error("準備上市查詢失敗（資料補充中）");
     }
@@ -596,11 +605,16 @@ export const getCachedUpcomingPage = unstable_cache(
  *  0 款的殘缺結果一樣要拋錯、不快取，否則同樣會卡住 1 小時。
  *  key 換 v3，防禦性跟 near-low 同步。 */
 export const getCachedHistoricalLowPage = unstable_cache(
-  async (page: number, country?: string): Promise<HistoricalLowPageResult> => {
+  async (
+    page: number,
+    country?: string,
+    hideAdult = true
+  ): Promise<HistoricalLowPageResult> => {
     const result = await fetchHistoricalLowPagePublic(
       createPublicClient(),
       page,
-      country
+      country,
+      hideAdult
     );
     if (result.error) throw new Error(result.error);
     // 範圍內頁碼總數 > 0 卻 0 款是殘缺結果（見 near-low 的說明），

@@ -140,6 +140,24 @@ export default function SiteHeader() {
             </NavIcon>
             家機特價
           </Link>
+          <Link href="/gacha">
+            <NavIcon>
+              <rect x="3" y="3" width="18" height="18" rx="4" />
+              <circle cx="8.5" cy="8.5" r="1.1" fill="currentColor" stroke="none" />
+              <circle cx="15.5" cy="8.5" r="1.1" fill="currentColor" stroke="none" />
+              <circle cx="12" cy="12" r="1.1" fill="currentColor" stroke="none" />
+              <circle cx="8.5" cy="15.5" r="1.1" fill="currentColor" stroke="none" />
+              <circle cx="15.5" cy="15.5" r="1.1" fill="currentColor" stroke="none" />
+            </NavIcon>
+            今天玩什麼？
+          </Link>
+          <Link href="/search">
+            <NavIcon>
+              <circle cx="11" cy="11" r="7" />
+              <path d="M21 21l-4.5-4.5" />
+            </NavIcon>
+            查價
+          </Link>
           {email && isAdminEmail(email) && (
             <Link href="/taiwan">台灣完整目錄</Link>
           )}

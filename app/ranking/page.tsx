@@ -1,6 +1,9 @@
 import Link from "next/link";
+import { cookies } from "next/headers";
 import { getCachedRanking } from "@/lib/cached-data";
 import { formatTwd, saleEndLabel } from "@/lib/format";
+import { ADULT_COOKIE_NAME, isShowAdultCookieValue } from "@/lib/adult-filter";
+import AdultToggle from "@/components/AdultToggle";
 import RankCover from "@/components/RankCover";
 
 export const dynamic = "force-dynamic";
@@ -11,6 +14,11 @@ export default async function RankingPage({
   searchParams: { sale?: string };
 }) {
   const onlyOnSale = searchParams.sale !== "all";
+  // 成人 opt-in（2026-12-04）：cookie sgs_show_adult=1 才顯示色情遊戲，預設隱藏。
+  const showAdult = isShowAdultCookieValue(
+    cookies().get(ADULT_COOKIE_NAME)?.value
+  );
+  const hideAdult = !showAdult;
   // 排行是完全公開資料，走快取（1 小時）；封面圖是 Client Component
   // RankCover（<img onError> 不能寫在 Server Component 裡，見 2026-11-17 修復）。
   // 2026-12-01：查詢失敗時顯示「資料準備中」，不要讓錯誤頁炸掉；
@@ -18,7 +26,7 @@ export default async function RankingPage({
   let ranking: Awaited<ReturnType<typeof getCachedRanking>> = [];
   let loadError = false;
   try {
-    ranking = await getCachedRanking(onlyOnSale, 10);
+    ranking = await getCachedRanking(onlyOnSale, 10, hideAdult);
   } catch {
     loadError = true;
   }
@@ -45,6 +53,7 @@ export default async function RankingPage({
         >
           全部
         </Link>
+        <AdultToggle showAdult={showAdult} />
       </div>
       {loadError ? (
         <div className="empty">

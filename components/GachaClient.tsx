@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { formatTwd, saleEndLabel } from "@/lib/format";
 import { PLACEHOLDER_COVER } from "@/lib/data";
+import { ADULT_COOKIE_NAME } from "@/lib/adult-filter";
 import type { GachaGame } from "@/app/api/gacha/route";
 
 type PlatformValue = "all" | "switch" | "switch2" | "steam" | "ps" | "xbox" | "free";
@@ -17,6 +18,48 @@ const PLATFORM_CHIPS: { value: PlatformValue; label: string }[] = [
   { value: "xbox", label: "Xbox" },
   { value: "free", label: "免費遊戲" },
 ];
+
+/** 平台獨有色（跟遊戲影片介紹同一套，2026-12-04 shawn 定）：
+ *  不限 SGS 青、Switch／Switch 2 任天堂紅、Steam 電腦白、PS 藍、
+ *  Xbox 綠、免費黃。 */
+const PLATFORM_COLORS: Record<PlatformValue, string> = {
+  all: "#00f0ff",
+  switch: "#E60012",
+  switch2: "#E60012",
+  steam: "#FFFFFF",
+  ps: "#0070D1",
+  xbox: "#52B043",
+  free: "#FFD800",
+};
+
+function hexToRgba(hex: string, alpha: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+}
+
+/** 平台色寫進 CSS 變數（--pc／--pc-soft／--pc-glow），給
+ *  .gacha-chip 的選中狀態用（見 app/globals.css）。 */
+function platformStyle(color: string): React.CSSProperties {
+  return {
+    "--pc": color,
+    "--pc-soft": hexToRgba(color, 0.16),
+    "--pc-glow": hexToRgba(color, 0.45),
+  } as React.CSSProperties;
+}
+
+/** 抽出結果的平台色（結果的 platform 是顯示字串，如 "Switch 2"、
+ *  "XBOX雙平台"、"Epic 免費"）：免費先認，避免 "Steam 免費" 誤判成 Steam 白。 */
+function resultPlatformColor(platform: string): string {
+  const p = platform.toLowerCase();
+  if (p.includes("免費")) return "#FFD800";
+  if (p.includes("switch")) return "#E60012";
+  if (p.includes("steam")) return "#FFFFFF";
+  if (p.includes("ps")) return "#0070D1";
+  if (p.includes("xbox")) return "#52B043";
+  if (p.includes("epic") || p.includes("gog") || p.includes("itch"))
+    return "#FFD800";
+  return "#00f0ff";
+}
 
 const SEEN_KEY = "sgs_gacha_seen_v1";
 const SEEN_MAX = 150;
@@ -49,12 +92,15 @@ function platformBadgeClass(platform: string): string {
   return "badge-platform";
 }
 
-export default function GachaClient() {
+export default function GachaClient({ showAdult }: { showAdult: boolean }) {
   const [platform, setPlatform] = useState<PlatformValue>("all");
   const [count, setCount] = useState<1 | 3>(1);
   const [min, setMin] = useState("");
   const [max, setMax] = useState("");
   const [disc, setDisc] = useState("");
+  // 成人 opt-in（2026-12-04）：勾選「顯示色情遊戲（18+）」才抽色情遊戲，
+  // 預設不抽。狀態寫進 cookie（跟其他列表頁共用），抽獎時用 ?adult=1 帶給 API。
+  const [adult, setAdult] = useState(showAdult);
   const [games, setGames] = useState<GachaGame[]>([]);
   const [message, setMessage] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -91,6 +137,7 @@ export default function GachaClient() {
       const params = new URLSearchParams();
       params.set("platform", platform);
       params.set("count", String(n));
+      if (adult) params.set("adult", "1");
       const minTrim = min.trim();
       const maxTrim = max.trim();
       const discTrim = disc.trim();
@@ -133,8 +180,21 @@ export default function GachaClient() {
         setDrawn(true);
       }
     },
-    [platform, min, max, disc, budgetEnabled, discEnabled]
+    [platform, min, max, disc, budgetEnabled, discEnabled, adult]
   );
+
+  const changeAdult = (next: boolean) => {
+    setAdult(next);
+    // 寫進 cookie：其他列表頁的勾選框共用同一個狀態。
+    if (next) {
+      document.cookie = `${ADULT_COOKIE_NAME}=1; path=/; max-age=31536000; SameSite=Lax`;
+    } else {
+      document.cookie = `${ADULT_COOKIE_NAME}=; path=/; max-age=0; SameSite=Lax`;
+    }
+    // 換抽獎池＝重新開始：清掉已抽紀錄。
+    seenRef.current = [];
+    writeSeen([]);
+  };
 
   const clearSeen = () => {
     seenRef.current = [];
@@ -142,42 +202,53 @@ export default function GachaClient() {
   };
 
   return (
-    <div className="container narrow" style={{ paddingBottom: 48 }}>
-      <h1 style={{ fontSize: 26, margin: "18px 0 4px" }}>今天玩什麼？</h1>
+    <div className="container narrow gacha-shell" style={{ paddingBottom: 48 }}>
+      <p className="gacha-kicker">CYBER LOTTERY · 賽博扭蛋</p>
+      <h1 className="gacha-title">今天玩什麼？</h1>
       <p className="muted" style={{ marginTop: 0, lineHeight: 1.7 }}>
         遊戲扭蛋：隨機推薦一款好遊戲，不知道玩什麼的時候就抽一支。
         每次抽樣都是隨機的，結果不會重複出現已經抽過的遊戲。
       </p>
 
       <div className="filter-row" role="group" aria-label="平台">
-        {PLATFORM_CHIPS.map((chip) => (
-          <button
-            key={chip.value}
-            type="button"
-            className={`chip ${platform === chip.value ? "active" : ""}`}
-            onClick={() => changePlatform(chip.value)}
-            aria-pressed={platform === chip.value}
-          >
-            {chip.label}
-          </button>
-        ))}
+        {PLATFORM_CHIPS.map((chip) => {
+          const color = PLATFORM_COLORS[chip.value];
+          const active = platform === chip.value;
+          return (
+            <button
+              key={chip.value}
+              type="button"
+              className={`chip gacha-chip ${active ? "active" : ""}`}
+              style={platformStyle(color)}
+              onClick={() => changePlatform(chip.value)}
+              aria-pressed={active}
+            >
+              <span className="gacha-dot" aria-hidden="true" />
+              {chip.label}
+            </button>
+          );
+        })}
       </div>
 
       <div className="filter-row" style={{ marginTop: 8 }}>
         <button
           type="button"
-          className={`chip ${count === 1 ? "active" : ""}`}
+          className={`chip gacha-chip ${count === 1 ? "active" : ""}`}
+          style={platformStyle("#00f0ff")}
           onClick={() => setCount(1)}
           aria-pressed={count === 1}
         >
+          <span className="gacha-dot" aria-hidden="true" />
           抽 1 個
         </button>
         <button
           type="button"
-          className={`chip ${count === 3 ? "active" : ""}`}
+          className={`chip gacha-chip ${count === 3 ? "active" : ""}`}
+          style={platformStyle("#00f0ff")}
           onClick={() => setCount(3)}
           aria-pressed={count === 3}
         >
+          <span className="gacha-dot" aria-hidden="true" />
           抽 3 個
         </button>
         <span className="muted" style={{ fontSize: 13 }}>
@@ -198,6 +269,7 @@ export default function GachaClient() {
               changeFilter();
             }}
             disabled={!budgetEnabled}
+            className="gacha-input"
             placeholder="例如 100"
             style={{ width: 130, padding: "8px 10px", borderRadius: 8, border: "1px solid var(--line)", background: "var(--bg)", color: "inherit" }}
           />
@@ -214,6 +286,7 @@ export default function GachaClient() {
               changeFilter();
             }}
             disabled={!budgetEnabled}
+            className="gacha-input"
             placeholder="例如 500"
             style={{ width: 130, padding: "8px 10px", borderRadius: 8, border: "1px solid var(--line)", background: "var(--bg)", color: "inherit" }}
           />
@@ -231,19 +304,30 @@ export default function GachaClient() {
               changeFilter();
             }}
             disabled={!discEnabled}
+            className="gacha-input"
             placeholder="例如 70"
             style={{ width: 110, padding: "8px 10px", borderRadius: 8, border: "1px solid var(--line)", background: "var(--bg)", color: "inherit" }}
           />
         </label>
       </div>
 
+      <div className="filter-row" style={{ marginTop: 8 }}>
+        <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 14 }}>
+          <input
+            type="checkbox"
+            checked={adult}
+            onChange={(e) => changeAdult(e.target.checked)}
+          />
+          顯示色情遊戲（18+）
+        </label>
+      </div>
+
       <div style={{ display: "flex", gap: 10, marginTop: 16, flexWrap: "wrap" }}>
         <button
           type="button"
-          className="btn btn-primary"
+          className="btn btn-primary gacha-draw"
           onClick={() => draw(count)}
           disabled={loading}
-          style={{ fontSize: 17, padding: "12px 28px", borderRadius: 9999 }}
         >
           {loading ? "抽獎中…" : "🎲 抽一個遊戲"}
         </button>
@@ -251,7 +335,7 @@ export default function GachaClient() {
           <>
             <button
               type="button"
-              className="btn"
+              className="btn gacha-retry"
               onClick={() => draw(1)}
               disabled={loading}
             >
@@ -259,7 +343,7 @@ export default function GachaClient() {
             </button>
             <button
               type="button"
-              className="btn"
+              className="btn gacha-retry"
               onClick={() => draw(3)}
               disabled={loading}
             >
@@ -303,7 +387,26 @@ export default function GachaClient() {
               </>
             );
             const card = (
-              <div className="game-card">
+              <div
+                className="game-card"
+                style={{
+                  boxShadow: `0 0 24px ${hexToRgba(
+                    resultPlatformColor(g.platform),
+                    0.12
+                  )}`,
+                }}
+              >
+                <div
+                  aria-hidden="true"
+                  style={{
+                    height: 3,
+                    flexShrink: 0,
+                    background: `linear-gradient(90deg, ${resultPlatformColor(
+                      g.platform
+                    )}, transparent)`,
+                    boxShadow: `0 0 10px ${resultPlatformColor(g.platform)}`,
+                  }}
+                />
                 <div className="game-card-cover">
                   <img
                     src={g.cover_url ?? PLACEHOLDER_COVER}

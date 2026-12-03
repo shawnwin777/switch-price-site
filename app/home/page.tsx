@@ -7,6 +7,7 @@ import {
 } from "@/lib/cached-data";
 import { isPriceOnSale } from "@/lib/data";
 import type { DealsCarouselItem } from "@/lib/deals-carousel";
+import { filterPornItems } from "@/lib/adult-filter";
 import HomeMenu, { type HomePreviewItem, type HomePreviews } from "@/components/HomeMenu";
 
 export const metadata = {
@@ -68,6 +69,8 @@ async function fetchSwitchPreviews(): Promise<HomePreviewItem[]> {
       page: 1,
       mineIds: null,
       excludePurchasedIds: [],
+      // 首頁是 ISR（不讀 cookie）：預覽永遠不顯示色情遊戲。
+      hideAdult: true,
     }),
     30000
   );
@@ -110,8 +113,13 @@ async function fetchPcPreviews(): Promise<HomePreviewItem[]> {
     withTimeout(getCachedDealsPage(), 12000),
     withTimeout(getCachedXboxPcDeals(), 12000),
   ]);
-  const steam = (deals?.steam ?? []).slice(0, 3).map((i) => fromDeal(i, "Steam"));
-  const xbox = (xboxPc?.items ?? []).slice(0, 3).map((i) => fromDeal(i, "Xbox PC"));
+  // 首頁預覽永遠不顯示色情遊戲（2026-12-04）。
+  const steam = filterPornItems(deals?.steam ?? [], true)
+    .slice(0, 3)
+    .map((i) => fromDeal(i, "Steam"));
+  const xbox = filterPornItems(xboxPc?.items ?? [], true)
+    .slice(0, 3)
+    .map((i) => fromDeal(i, "Xbox PC"));
   return [...steam, ...xbox];
 }
 
@@ -120,8 +128,13 @@ async function fetchConsolePreviews(): Promise<HomePreviewItem[]> {
     withTimeout(getCachedXboxConsoleDeals(), 12000),
     withTimeout(getCachedPsDeals(), 12000),
   ]);
-  const xbox = (xboxConsole?.items ?? []).slice(0, 3).map((i) => fromDeal(i, "Xbox"));
-  const psItems = (ps?.items ?? []).slice(0, 3).map((i) => fromDeal(i, "PlayStation"));
+  // 首頁預覽永遠不顯示色情遊戲（2026-12-04）。
+  const xbox = filterPornItems(xboxConsole?.items ?? [], true)
+    .slice(0, 3)
+    .map((i) => fromDeal(i, "Xbox"));
+  const psItems = filterPornItems(ps?.items ?? [], true)
+    .slice(0, 3)
+    .map((i) => fromDeal(i, "PlayStation"));
   return [...xbox, ...psItems];
 }
 

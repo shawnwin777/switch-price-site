@@ -1,3 +1,4 @@
+import { cookies } from "next/headers";
 import {
   getCachedDealsPage,
   getCachedGamePassNew,
@@ -7,6 +8,12 @@ import type { DealsPageData } from "@/lib/deals-carousel";
 import { formatTaipei } from "@/lib/format";
 import type { GamePassNewData } from "@/lib/gamepass";
 import type { XboxPcDealsData } from "@/lib/xbox-deals";
+import {
+  ADULT_COOKIE_NAME,
+  filterPornItems,
+  isShowAdultCookieValue,
+} from "@/lib/adult-filter";
+import AdultToggle from "@/components/AdultToggle";
 import DealsTabs from "@/components/DealsTabs";
 import BackButton from "@/components/BackButton";
 import BackToTop from "@/components/BackToTop";
@@ -116,6 +123,24 @@ export default async function DealsPage({
     getCachedXboxPcDeals().catch(() => EMPTY_XBOX_PC),
     getCachedGamePassNew("pc").catch(() => EMPTY_GAMEPASS),
   ]);
+  // 成人 opt-in（2026-12-04）：cookie sgs_show_adult=1 才顯示色情遊戲，
+  // 預設隱藏。快取裡的原始清單不動（各頁共用），在頁面層過濾後再餵給
+  // 分頁元件——分頁數量由陣列長度算，過濾後自動正確。
+  // 注意：steamTotalCount／xboxTotalCount 等是來源 API 回報的原始總數，
+  // 無法精確扣掉色情遊戲（要掃完整清單才知道），附註文案維持原口徑。
+  const showAdult = isShowAdultCookieValue(
+    cookies().get(ADULT_COOKIE_NAME)?.value
+  );
+  const hideAdult = !showAdult;
+  const freeGames = filterPornItems(deals.freeGames, hideAdult);
+  const freeGamesUpcoming = filterPornItems(deals.freeGamesUpcoming, hideAdult);
+  const steamFree = filterPornItems(deals.steamFree, hideAdult);
+  const steam = filterPornItems(deals.steam, hideAdult);
+  const ea = filterPornItems(deals.ea, hideAdult);
+  const ubisoft = filterPornItems(deals.ubisoft, hideAdult);
+  const fanatical = filterPornItems(deals.fanatical, hideAdult);
+  const xboxItems = filterPornItems(xbox.items, hideAdult);
+  const gamepassItems = filterPornItems(gamepassPc.items, hideAdult);
 
   return (
     <>
@@ -134,6 +159,9 @@ export default async function DealsPage({
         資料更新：
         {deals.fetchedAt ? formatTaipei(deals.fetchedAt) : "尚無資料"}
       </p>
+      <div className="filter-row">
+        <AdultToggle showAdult={showAdult} />
+      </div>
       {/* 高-1：Steam 顯示的是 specials 備援（只有 10 款精選）時，在 STEAM
           分頁上方顯示「資料暫時不完整」提示（STEAM 是預設分頁，進頁就看得到；
           分頁框內的文案在 components/DealsTabs.tsx，不在本檔範圍）。
@@ -142,7 +170,7 @@ export default async function DealsPage({
       {deals.steamFromFallback && (
         <p className="muted">
           ⚠️ Steam 資料暫時不完整：特價搜尋暫時抓不到，目前 STEAM 只顯示{" "}
-          {deals.steam.length} 款精選（不是完整特價清單）；每小時會重新抓取，
+          {steam.length} 款精選（不是完整特價清單）；每小時會重新抓取，
           恢復後自動回到完整清單。Epic 免費遊戲與其他分頁不受影響。
         </p>
       )}
@@ -154,19 +182,19 @@ export default async function DealsPage({
         特價。
       </p>
       <DealsTabs
-        freeGames={deals.freeGames}
-        freeGamesUpcoming={deals.freeGamesUpcoming}
-        steamFree={deals.steamFree}
-        steam={deals.steam}
+        freeGames={freeGames}
+        freeGamesUpcoming={freeGamesUpcoming}
+        steamFree={steamFree}
+        steam={steam}
         steamTotalCount={deals.steamTotalCount}
         steamFromFallback={deals.steamFromFallback}
-        xbox={xbox.items}
+        xbox={xboxItems}
         xboxTotalCount={xbox.totalCount}
-        gamepass={gamepassPc.items}
+        gamepass={gamepassItems}
         gamepassTotalCount={gamepassPc.totalCount}
-        ea={deals.ea}
-        ubisoft={deals.ubisoft}
-        fanatical={deals.fanatical}
+        ea={ea}
+        ubisoft={ubisoft}
+        fanatical={fanatical}
         initialTab={initialTab}
         initialPage={initialPage}
       />

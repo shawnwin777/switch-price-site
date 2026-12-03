@@ -5,6 +5,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { PostgrestFilterBuilder } from "@supabase/postgrest-js";
 import { taipeiDateKey } from "./format";
+import { PORN_PG_PATTERN, isPornGame, isPornTitle } from "./adult-filter";
 import type {
   CollectedOnSale,
   CommentItem,
@@ -186,6 +187,9 @@ export interface GamesPageFilters {
   onlyMine?: boolean;
   /** 排除已購買：登入時預設排除（undefined = 預設排除）；false = 顯示已購買。 */
   excludePurchased?: boolean;
+  /** 隱藏色情遊戲（預設 true＝隱藏；使用者勾選「顯示色情遊戲（18+）」
+   *  時為 false）。標題關鍵字比對，見 lib/adult-filter.ts。 */
+  hideAdult?: boolean;
   page?: number;
   userId?: string | null;
 }
@@ -256,6 +260,16 @@ function buildFilteredGamesQuery(
 
   // 未具名遊戲不上首頁／搜尋（單一過濾點：快取版與即時版都走這裡）。
   if (filterUnnamed) query.eq("is_unnamed", false);
+  // 預設隱藏色情遊戲（2026-12-04 shawn 的決定；勾選「顯示色情遊戲
+  // （18+）」才顯示）。PostgREST imatch（Postgres ~*，不分大小寫、
+  // 不需包 .*）。總數查詢也走這裡，所以總數不計被隱藏的色情遊戲。
+  // 注意：pattern 由 PORN_TITLE_RE.source 產生，與 JS 正則同一份。
+  // hideAdult 沒傳（undefined）也視為隱藏——安全預設，呼叫端要
+  // 顯示必須明確傳 false。
+  if (opts.hideAdult !== false) {
+    query.not("title_zh", "imatch", PORN_PG_PATTERN);
+    query.not("title_en", "imatch", PORN_PG_PATTERN);
+  }
   // 國家篩選：只顯示在該國家有價格的遊戲。注意：特價統計（has_sale、
   // min_sale_end）仍是全部國家的，不隨國家篩選改變。
   // 沒選國家時：依 cookie 的可見國家設定撈遊戲——"ALL" 不做國家過濾、
@@ -455,6 +469,9 @@ export interface GamesPagePublicArgs {
   onlyMine?: boolean;
   /** 排除已購買：undefined = 預設排除（登入時）；false = 顯示已購買。 */
   excludePurchased?: boolean;
+  /** 隱藏色情遊戲（預設 true＝隱藏）。可序列化、是 unstable_cache key
+   *  的一部分，不同設定不會共用同一份快取。 */
+  hideAdult?: boolean;
   page?: number;
   mineIds: string[] | null;
   excludePurchasedIds: string[];
@@ -585,6 +602,11 @@ async function fetchDealsOrderIds(
       lists.excludePurchasedIds.length > 0 ? lists.excludePurchasedIds : null,
     p_page: page,
     p_page_size: HOME_PAGE_SIZE,
+    // 2026-12-04：色情遊戲預設隱藏（migration 20261204_*.sql 加的參數；
+    // 還沒套用時 RPC 會報 PGRST202→回 null→退回 view 排序，view 那條
+    // 路也在 buildFilteredGamesQuery 過濾，套用前後都不會漏）。
+    // 沒傳（undefined）也視為隱藏——安全預設。
+    p_hide_adult: args.hideAdult !== false,
   });
   if (error) {
     console.warn(
@@ -622,9 +644,13 @@ async function fetchDealsPageViaRpc(
     .in("id", order.ids);
   if (error || !data) return null;
   const byId = new Map((data as Game[]).map((g) => [g.id, g]));
+  // 防漏網：RPC 正常會先擋掉色情遊戲，但萬一 RPC 的過濾有問題，
+  // 這裡再擋一次（寧可該頁少一款，也絕不讓色情標題出現在牆上；
+  // 沒傳 hideAdult 也視為隱藏，見 buildFilteredGamesQuery）。
   const games = order.ids
     .map((id) => byId.get(id))
-    .filter((g): g is Game => Boolean(g));
+    .filter((g): g is Game => Boolean(g))
+    .filter((g) => args.hideAdult === false || !isPornGame(g));
   if (games.length === 0) return null;
   const extras = await fetchExtrasForIds(
     db,
@@ -872,6 +898,7 @@ export async function getGamesPage(
     onlySale: opts.onlySale,
     onlyMine: opts.onlyMine,
     excludePurchased: opts.excludePurchased,
+    hideAdult: opts.hideAdult,
     page: opts.page,
     mineIds,
     excludePurchasedIds,
@@ -1147,11 +1174,13 @@ export async function getCollectedOnSale(
  *  只看有收藏的遊戲：先彙總 collections 再分批抓遊戲、價格、讚數，
  *  不再一次載入全部遊戲（舊版會撞上 PostgREST 1,000 筆上限）。
  *  注意：與舊版差一點——舊版在收藏數不足 50 款時會用 0 收藏的遊戲補滿，
- *  新版只列有收藏的遊戲（0 收藏的遊戲本來就不該出現在「收藏排行」）。 */
+ *  新版只列有收藏的遊戲（0 收藏的遊戲本來就不該出現在「收藏排行」）。
+ *  hideAdult=true（預設）時色情遊戲先過濾再取前 N 名，名次由後面補上。 */
 export async function getRanking(
   db: SupabaseClient,
   onlyOnSale = true,
-  limit = 10
+  limit = 10,
+  hideAdult = true
 ): Promise<RankingEntry[]> {
   // 1. 全部收藏彙總（range 迴圈，突破 1,000 筆上限）。
   const counts = new Map<string, number>();
@@ -1221,7 +1250,11 @@ export async function getRanking(
     ];
   });
   const filtered = onlyOnSale ? entries.filter((e) => e.on_sale) : entries;
-  return filtered.slice(0, limit);
+  // 預設隱藏色情遊戲（2026-12-04）：先過濾再取前 N 名，名次由後面補上。
+  const visible = hideAdult
+    ? filtered.filter((e) => !isPornGame(e.game))
+    : filtered;
+  return visible.slice(0, limit);
 }
 
 /** 全部價格裡最新的 updated_at（首頁「價格最後更新時間」用）。 */
@@ -1276,7 +1309,8 @@ export interface NearLowCandidate {
  *  is_unnamed 欄位還沒建（migration 20261118_unnamed_games.sql 未跑）
  *  時退回不過濾——此時尚無未具名遊戲，退回是安全的。 */
 export async function fetchNearLowCandidates(
-  db: SupabaseClient
+  db: SupabaseClient,
+  hideAdult = true
 ): Promise<{ candidates: NearLowCandidate[]; error: string | null }> {
   const scan = async (filterUnnamed: boolean, withCountry: boolean) => {
     const rows: {
@@ -1291,8 +1325,8 @@ export async function fetchNearLowCandidates(
         .from("games_with_price_stats")
         .select(
           withCountry
-            ? "id,cheapest_twd,historical_low_twd,cheapest_country"
-            : "id,cheapest_twd,historical_low_twd"
+            ? "id,cheapest_twd,historical_low_twd,cheapest_country,title_zh,title_en"
+            : "id,cheapest_twd,historical_low_twd,title_zh,title_en"
         )
         .not("cheapest_twd", "is", null)
         .not("historical_low_twd", "is", null);
@@ -1310,8 +1344,16 @@ export async function fetchNearLowCandidates(
         cheapest_twd: number;
         historical_low_twd: number;
         cheapest_country?: string | null;
+        title_zh?: string | null;
+        title_en?: string | null;
       }[]) {
         if (r.historical_low_twd > 0) {
+          // 備援路徑也擋色情（主路徑在 DB 層擋，這裡標題在手邊、直接比對）。
+          if (
+            hideAdult &&
+            (isPornTitle(r.title_zh) || isPornTitle(r.title_en))
+          )
+            continue;
           rows.push({
             id: r.id,
             cheapest: r.cheapest_twd,
@@ -1390,11 +1432,13 @@ export interface NearLowPageResult {
 
 /** 主路徑：view 欄位 is_near_historical_low 直接篩選＋排序＋分頁（單一查詢）。
  *  欄位不存在時回傳 { error } 且 error 帶欄位名，呼叫端改走備援路徑。
- *  只列遊戲本體（product_type game／NULL），DLC／組合包不進這頁。 */
+ *  只列遊戲本體（product_type game／NULL），DLC／組合包不進這頁。
+ *  hideAdult=true（預設）時色情遊戲在 DB 層就排除，總數也跟著扣掉。 */
 async function fetchNearLowPageByView(
   db: SupabaseClient,
   page: number,
-  country?: string
+  country?: string,
+  hideAdult = true
 ): Promise<NearLowPageResult> {
   const p = Math.max(1, page);
   const from = (p - 1) * NEAR_LOW_PAGE_SIZE;
@@ -1411,6 +1455,10 @@ async function fetchNearLowPageByView(
       .order("id", { ascending: true });
     if (filterUnnamed) q = q.eq("is_unnamed", false);
     if (country) q = q.eq("cheapest_country", country);
+    if (hideAdult) {
+      q = q.not("title_zh", "imatch", PORN_PG_PATTERN);
+      q = q.not("title_en", "imatch", PORN_PG_PATTERN);
+    }
     return q;
   };
   // 越界頁碼的 head count（PostgREST 416 時用）：回正確 total，
@@ -1482,17 +1530,18 @@ async function fetchNearLowPageByView(
 export async function fetchNearLowPagePublic(
   db: SupabaseClient,
   page: number,
-  country?: string
+  country?: string,
+  hideAdult = true
 ): Promise<NearLowPageResult> {
   const p = Math.max(1, page);
-  const byView = await fetchNearLowPageByView(db, p, country);
+  const byView = await fetchNearLowPageByView(db, p, country, hideAdult);
   if (!byView.error) return byView;
   // 只有 view 欄位不存在時才走備援；其他錯誤直接回報（頁面顯示資料準備中）。
   if (/is_near_historical_low|near_low_ratio/i.test(byView.error)) {
     console.warn(
       "[data] is_near_historical_low 欄位不存在，接近歷史低價改走全掃描備援；請套用 supabase/migrations/20261123_add_is_near_historical_low.sql。"
     );
-    const { candidates, error } = await fetchNearLowCandidates(db);
+    const { candidates, error } = await fetchNearLowCandidates(db, hideAdult);
     if (error) {
       return {
         games: [],
@@ -1550,11 +1599,13 @@ export interface HistoricalLowPageResult {
 }
 
 /** 主路徑：view 欄位 is_at_historical_low 直接篩選＋分頁（單一查詢）。
- *  欄位不存在時回傳 { error } 且 error 帶欄位名，呼叫端改走備援路徑。 */
+ *  欄位不存在時回傳 { error } 且 error 帶欄位名，呼叫端改走備援路徑。
+ *  hideAdult=true（預設）時色情遊戲在 DB 層就排除，總數也跟著扣掉。 */
 async function fetchHistoricalLowPageByView(
   db: SupabaseClient,
   page: number,
-  country?: string
+  country?: string,
+  hideAdult = true
 ): Promise<HistoricalLowPageResult> {
   const p = Math.max(1, page);
   const from = (p - 1) * HISTORICAL_LOW_PAGE_SIZE;
@@ -1572,6 +1623,10 @@ async function fetchHistoricalLowPageByView(
       .order("id", { ascending: true });
     if (filterUnnamed) q = q.eq("is_unnamed", false);
     if (country) q = q.eq("cheapest_country", country);
+    if (hideAdult) {
+      q = q.not("title_zh", "imatch", PORN_PG_PATTERN);
+      q = q.not("title_en", "imatch", PORN_PG_PATTERN);
+    }
     return q;
   };
   // 越界頁碼的 head count（PostgREST 416 時用）：回正確 total，
@@ -1638,11 +1693,13 @@ interface HistoricalLowFallbackCandidate {
 }
 
 /** 備援路徑：prices.is_historical_low 由 DB 篩選後取回符合的列，去重＋排序＋切頁。
- *  只在主路徑的 view 欄位還沒建時用。 */
+ *  只在主路徑的 view 欄位還沒建時用。色情遊戲在顯示前用標題擋掉
+ *  （備援總數本來就是旗標數、已略多，見上方說明，不再為此重算）。 */
 async function fetchHistoricalLowPageByFlag(
   db: SupabaseClient,
   page: number,
-  country?: string
+  country?: string,
+  hideAdult = true
 ): Promise<HistoricalLowPageResult> {
   const p = Math.max(1, page);
   // 符合的列約 9,400 筆（1000 列一頁），3 批並行抓，約數秒。
@@ -1759,8 +1816,11 @@ async function fetchHistoricalLowPageByFlag(
   // 旗標可能過期（refresh 輪替約 4 天）：顯示前用即時價格驗證一次，
   // 最低價已經不等於歷史低價的剔掉（總數仍用旗標數，會略多，見上方說明）。
   // 只列遊戲本體：DLC／組合包不進這頁。
+  // 色情遊戲也在這裡擋掉（備援路徑沒有標題欄位可先篩，顯示前比對標題）。
   const verified = games.filter((g) => {
     if (g.product_type != null && g.product_type !== "game") return false;
+    if (hideAdult && (isPornTitle(g.title_zh) || isPornTitle(g.title_en)))
+      return false;
     const cheapest = cheapestPrice(g.prices);
     return (
       cheapest?.price_twd != null &&
@@ -1775,17 +1835,18 @@ async function fetchHistoricalLowPageByFlag(
 export async function fetchHistoricalLowPagePublic(
   db: SupabaseClient,
   page: number,
-  country?: string
+  country?: string,
+  hideAdult = true
 ): Promise<HistoricalLowPageResult> {
   const p = Math.max(1, page);
-  const byView = await fetchHistoricalLowPageByView(db, p, country);
+  const byView = await fetchHistoricalLowPageByView(db, p, country, hideAdult);
   if (!byView.error) return byView;
   // 只有 view 欄位不存在時才走備援；其他錯誤直接回報（頁面顯示資料準備中）。
   if (/is_at_historical_low/i.test(byView.error)) {
     console.warn(
       "[data] is_at_historical_low 欄位不存在，歷史低價改走 prices 旗標備援；請套用 supabase/migrations/20261123_add_is_at_historical_low.sql。"
     );
-    return fetchHistoricalLowPageByFlag(db, p, country);
+    return fetchHistoricalLowPageByFlag(db, p, country, hideAdult);
   }
   return byView;
 }
@@ -1812,10 +1873,14 @@ export interface UpcomingPageResult {
   unavailable: boolean;
 }
 
-/** 準備上市列表頁（即時版；頁面改走快取版，邏輯相同）。 */
+/** 準備上市列表頁（即時版；頁面改走快取版，邏輯相同）。
+ *  hideAdult=true（預設）時色情遊戲在 DB 層就排除，總數也跟著扣掉。
+ *  hasAnyReleaseDate 不過濾——它只是「站上有沒有任何上市日期資料」
+ *  的旗標，不是遊戲數量。 */
 export async function fetchUpcomingPagePublic(
   db: SupabaseClient,
-  page: number
+  page: number,
+  hideAdult = true
 ): Promise<UpcomingPageResult> {
   const p = Math.max(1, page);
   const empty: UpcomingPageResult = {
@@ -1827,22 +1892,33 @@ export async function fetchUpcomingPagePublic(
     unavailable: true,
   };
   const today = taipeiDateKey();
-  const { data, count, error } = await db
-    .from("games")
-    .select(GAME_COLUMNS + ",release_date", { count: "exact" })
-    .gt("release_date", today)
-    .order("release_date", { ascending: true })
-    .order("id", { ascending: true })
-    .range((p - 1) * UPCOMING_PAGE_SIZE, p * UPCOMING_PAGE_SIZE - 1);
+  const adultFilter = (
+    q: PostgrestFilterBuilder<any, any, any, any>
+  ): PostgrestFilterBuilder<any, any, any, any> =>
+    hideAdult
+      ? q
+          .not("title_zh", "imatch", PORN_PG_PATTERN)
+          .not("title_en", "imatch", PORN_PG_PATTERN)
+      : q;
+  const { data, count, error } = await adultFilter(
+    db
+      .from("games")
+      .select(GAME_COLUMNS + ",release_date", { count: "exact" })
+      .gt("release_date", today)
+      .order("release_date", { ascending: true })
+      .order("id", { ascending: true })
+  ).range((p - 1) * UPCOMING_PAGE_SIZE, p * UPCOMING_PAGE_SIZE - 1);
   if (error || !data) {
     // 越界頁碼（PostgREST 416）：先跑一次 head count 取正確總數，
     // 回空頁＋正確 totalPages，不要把錯誤當成 unavailable，
     // 頁面層的「越界導回最後一頁」才能生效。
     if (error && isRangeNotSatisfiableError(error)) {
-      const { count: totalCount, error: totalError } = await db
-        .from("games")
-        .select("id", { count: "exact", head: true })
-        .gt("release_date", today);
+      const { count: totalCount, error: totalError } = await adultFilter(
+        db
+          .from("games")
+          .select("id", { count: "exact", head: true })
+          .gt("release_date", today)
+      );
       if (!totalError && totalCount != null) {
         const { count: datedCount } = await db
           .from("games")

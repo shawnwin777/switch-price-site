@@ -1,9 +1,11 @@
 import { notFound } from "next/navigation";
+import { cookies } from "next/headers";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { createSupabaseAdminClient } from "@/lib/supabase-admin";
 import { getComments, overlayMyGameFlags } from "@/lib/data";
 import { getCachedGamePublic } from "@/lib/cached-data";
 import { fetchRelatedGames } from "@/lib/related-games";
+import { ADULT_COOKIE_NAME, isShowAdultCookieValue } from "@/lib/adult-filter";
 import GameDetailClient from "@/components/GameDetailClient";
 
 export const dynamic = "force-dynamic";
@@ -40,6 +42,11 @@ export default async function GameDetailPage({
   ]);
   const userId = user?.id ?? null;
   if (!game0) notFound();
+  // 成人 opt-in（2026-12-04）：相關內容預設不列色情遊戲，勾選
+  // 「顯示色情遊戲（18+）」才列。詳情頁本身不擋（使用者自己點進來的）。
+  const hideAdult = !isShowAdultCookieValue(
+    cookies().get(ADULT_COOKIE_NAME)?.value
+  );
   // 公開資料走快取；個人狀態（收藏／購買）即時補上。
   // overlay 與留言沒有依賴關係，平行跑；留言仍每次即時查（不進快取），
   // 發了留言要立刻看得到。相關內容同樣即時查（不進 getCachedGamePublic
@@ -50,7 +57,7 @@ export default async function GameDetailPage({
       ? overlayMyGameFlags(db, [game0], userId)
       : Promise.resolve([game0]),
     getComments(db, game0.id, userId, blockedUserIds),
-    fetchRelatedGames(db, game0.id),
+    fetchRelatedGames(db, game0.id, hideAdult),
   ]);
 
   return (

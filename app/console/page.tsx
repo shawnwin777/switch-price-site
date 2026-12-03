@@ -1,3 +1,4 @@
+import { cookies } from "next/headers";
 import {
   getCachedConsoleFreeGames,
   getCachedGamePassNew,
@@ -11,6 +12,12 @@ import type { GamePassNewData } from "@/lib/gamepass";
 import type { PsDealsData } from "@/lib/ps-deals";
 import type { PsPlusNewData } from "@/lib/ps-plus";
 import type { XboxConsoleDealsData } from "@/lib/xbox-console-deals";
+import {
+  ADULT_COOKIE_NAME,
+  filterPornItems,
+  isShowAdultCookieValue,
+} from "@/lib/adult-filter";
+import AdultToggle from "@/components/AdultToggle";
 import ConsoleTabs from "@/components/ConsoleTabs";
 
 export const dynamic = "force-dynamic";
@@ -111,6 +118,20 @@ export default async function ConsolePage({
       getCachedPsPlusNew().catch(() => EMPTY_PS_PLUS),
       getCachedConsoleFreeGames().catch(() => EMPTY_CONSOLE_FREE),
     ]);
+  // 成人 opt-in（2026-12-04）：cookie sgs_show_adult=1 才顯示色情遊戲，
+  // 預設隱藏。快取裡的原始清單不動（各頁共用），在頁面層過濾後再餵給
+  // 分頁元件——分頁數量由陣列長度算，過濾後自動正確。
+  // 注意：totalCount 是來源 API 回報的原始總數，無法精確扣掉色情遊戲，
+  // 附註文案維持原口徑。
+  const showAdult = isShowAdultCookieValue(
+    cookies().get(ADULT_COOKIE_NAME)?.value
+  );
+  const hideAdult = !showAdult;
+  const xboxConsoleItems = filterPornItems(xboxConsole.items, hideAdult);
+  const psItems = filterPornItems(ps.items, hideAdult);
+  const gamepassItems = filterPornItems(gamepassConsole.items, hideAdult);
+  const psplusItems = filterPornItems(psplus.items, hideAdult);
+  const consoleFreeItems = filterPornItems(consoleFree.items, hideAdult);
 
   return (
     <>
@@ -130,30 +151,33 @@ export default async function ConsolePage({
           ? formatTaipei(xboxConsole.fetchedAt)
           : "尚無資料"}
       </p>
+      <div className="filter-row">
+        <AdultToggle showAdult={showAdult} />
+      </div>
       {/* 中-5：Xbox 家機文案附註——分頁標題「折扣最大的 N 款 · 台灣區共
           M 款特價」看起來矛盾，是因為兩個數字口徑不同：N 是去重後的有效
           款數，M 是清單 API 回報的原始總數。數字用 live 數插值（款數每小時
           浮動，寫死 900 會在掉到 470 時變錯）；分頁框內的標題與附註在
           components/ConsoleTabs.tsx，不在本檔範圍，仍待那邊同步改寫。 */}
       <p className="muted">
-        Xbox 家機附註：本頁列出折扣最大的 {xboxConsole.items.length} 款（台灣區
+        Xbox 家機附註：本頁列出折扣最大的 {xboxConsoleItems.length} 款（台灣區
         特價清單去重後的有效款數）；
         {xboxConsole.totalCount > 0
           ? `「台灣區共 ${xboxConsole.totalCount.toLocaleString("zh-Hant-TW")} 款」是清單 API 回報的原始總數（未去重），與去重後的有效款數口徑不同。`
           : "清單 API 回報的原始總數（未去重）與去重後的有效款數口徑不同。"}
       </p>
       <ConsoleTabs
-        xboxConsole={xboxConsole.items}
+        xboxConsole={xboxConsoleItems}
         xboxConsoleTotalCount={xboxConsole.totalCount}
-        ps={ps.items}
+        ps={psItems}
         psTotalCount={ps.totalCount}
-        gamepass={gamepassConsole.items}
+        gamepass={gamepassItems}
         gamepassTotalCount={gamepassConsole.totalCount}
-        psplus={psplus.items}
+        psplus={psplusItems}
         psplusMonth={psplus.month}
         psplusCatalogUrl={psplus.catalogUrl}
         psplusMonthlyUrl={psplus.monthlyUrl}
-        consoleFree={consoleFree.items}
+        consoleFree={consoleFreeItems}
         initialTab={initialTab}
         initialPage={initialPage}
       />
