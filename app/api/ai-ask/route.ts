@@ -1,0 +1,272 @@
+// ============================================================================
+// 問 AI：POST /api/ai-ask { question }
+// ----------------------------------------------------------------------------
+// 訪客在 /gacha「問 AI」分頁問自然語言問題（例如「卡比之星跟 GTA 哪個
+// 好玩？」「推薦一款 200 元以下的合作遊戲」），Gemini 用繁體中文回答，
+// 回答裡帶站上的台灣真實價格。
+//
+// 流程：驗證問題 → 金鑰檢查 → 每 IP 每小時 30 問（in-memory 計數）→
+// 第一次 Gemini 呼叫只抽遊戲名（最多 3 個，回 JSON 陣列）→
+// 每個遊戲名用 lib/search-games.ts 的 searchGames 查價（跟 /api/search
+// 同一套邏輯，台灣價優先）→ 第二次 Gemini 呼叫：system prompt 規定
+// 繁體中文、簡潔、只答遊戲問題、非遊戲問題禮貌拒絕、不推薦色情遊戲，
+// 並把查到的價格餵進去，讓回答自然帶出價格。
+//
+// 金鑰：GEMINI_API_KEY 存在 Vercel 環境變數（Production），程式在
+// request 當下讀 process.env.GEMINI_API_KEY；沒設定時回 503 友善訊息，
+// 不會真的去打 Gemini。金鑰絕對不寫進程式碼。
+// ============================================================================
+import { NextResponse, type NextRequest } from "next/server";
+import { searchGames, type SearchResultItem } from "@/lib/search-games";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+const GEMINI_URL =
+  "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent";
+const GEMINI_TIMEOUT_MS = 20_000;
+const MAX_QUESTION_LENGTH = 300;
+const RATE_LIMIT_PER_HOUR = 30;
+const RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000;
+const MAX_EXTRACT_NAMES = 3;
+const SEARCH_LIMIT_PER_NAME = 3;
+const MAX_GAMES = 6;
+
+export interface AiGamePrice {
+  name: string;
+  platform: string;
+  priceTwd: number | null;
+  discount: number | null;
+  saleEnd: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// 限流：每 IP 每小時最多 30 問（in-memory；重啟／多實例會重置，
+// 免費額度內的簡易防濫用，夠用就好）。
+// ---------------------------------------------------------------------------
+const rateLimit = new Map<string, { count: number; resetAt: number }>();
+
+function getClientIp(request: NextRequest): string {
+  const forwarded = request.headers.get("x-forwarded-for");
+  const first = forwarded?.split(",")[0]?.trim();
+  return first ?? "unknown";
+}
+
+function isRateLimited(ip: string): boolean {
+  const now = Date.now();
+  // 順手清掉過期的計數，避免 Map 無限長大。
+  for (const [key, v] of rateLimit) {
+    if (v.resetAt <= now) rateLimit.delete(key);
+  }
+  const entry = rateLimit.get(ip);
+  if (!entry || entry.resetAt <= now) {
+    rateLimit.set(ip, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
+    return false;
+  }
+  if (entry.count >= RATE_LIMIT_PER_HOUR) return true;
+  entry.count += 1;
+  return false;
+}
+
+// ---------------------------------------------------------------------------
+// Gemini REST（plain fetch，不裝 SDK）：
+// header x-goog-api-key；systemInstruction 放規則，contents 放使用者內容。
+// ---------------------------------------------------------------------------
+async function callGemini(
+  apiKey: string,
+  systemText: string | null,
+  userText: string
+): Promise<string> {
+  const body: Record<string, unknown> = {
+    contents: [{ parts: [{ text: userText }] }],
+    generationConfig: { temperature: 0.7, maxOutputTokens: 1200 },
+  };
+  if (systemText) {
+    body.systemInstruction = { parts: [{ text: systemText }] };
+  }
+  const res = await fetch(GEMINI_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": apiKey,
+    },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
+  });
+  if (!res.ok) {
+    throw new Error(`Gemini HTTP ${res.status}`);
+  }
+  const data = (await res.json()) as {
+    candidates?: { content?: { parts?: { text?: string }[] } }[];
+  };
+  const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+  if (typeof text !== "string" || !text.trim()) {
+    throw new Error("Gemini 無回答");
+  }
+  return text.trim();
+}
+
+/** 從 Gemini 的抽取回覆裡解析 JSON 陣列（容忍 ```json 圍欄與前後雜字）。 */
+function parseNameList(text: string): string[] {
+  const cleaned = text
+    .replace(/```json\s*/gi, "")
+    .replace(/```\s*/g, "")
+    .trim();
+  const start = cleaned.indexOf("[");
+  const end = cleaned.lastIndexOf("]");
+  if (start === -1 || end === -1 || end <= start) return [];
+  try {
+    const parsed: unknown = JSON.parse(cleaned.slice(start, end + 1));
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+      .map((v) => v.trim())
+      .slice(0, MAX_EXTRACT_NAMES);
+  } catch {
+    return [];
+  }
+}
+
+const EXTRACT_USER_PROMPT = (question: string) =>
+  `從以下使用者問題中，抽出其中提到的遊戲名稱（最多 ${MAX_EXTRACT_NAMES} 個）。只回傳 JSON 陣列，例如 ["薩爾達傳說", "GTA 5"]。如果問題裡沒有提到任何遊戲名稱，回傳空陣列 []。不要回傳其他文字。\n\n問題：${question}`;
+
+const ANSWER_SYSTEM_PROMPT = `你是 Shawn Game Studio 比價網站的 AI 遊戲助手，只回答遊戲相關問題。
+- 一律用繁體中文回答，語氣親切、簡潔，回答控制在 300 字以內。
+- 價格只能引用下方提供的「站內真實價格資料」；沒有價格資料的遊戲，不要編造價格，直接說站上目前查不到價格。
+- 推薦遊戲時，只推薦價格資料裡出現的遊戲；絕對不要推薦色情遊戲或成人內容。
+- 如果問題跟遊戲完全無關（例如天氣、政治、時事、功課），禮貌拒絕：「抱歉，我只回答遊戲相關的問題喔。」
+- 如果問題問「哪款比較好玩」這類主觀問題，根據遊戲類型與玩法特色客觀比較就好，不要假裝自己真的玩過。`;
+
+/** 價格資料餵給 Gemini 的文字版（台灣價；sale_end 轉台北日期）。 */
+function formatPriceData(games: AiGamePrice[]): string {
+  if (games.length === 0) {
+    return "（本次問題沒有提到可查價的遊戲名稱，或站上目前查不到這些遊戲的價格）";
+  }
+  return games
+    .map((g) => {
+      const price =
+        g.priceTwd != null ? `NT$${g.priceTwd.toLocaleString("en-US")}` : "查無價格";
+      const discount =
+        g.discount != null && g.discount > 0 ? `，-${g.discount}%` : "";
+      const end = g.saleEnd
+        ? `，特價至 ${new Date(g.saleEnd).toLocaleDateString("zh-Hant-TW", { timeZone: "Asia/Taipei" })}`
+        : "";
+      return `- ${g.name}（${g.platform}）：${price}${discount}${end}`;
+    })
+    .join("\n");
+}
+
+/** 每個遊戲名查價後，取前幾筆整理成回答用的價格清單（去重：同名＋同平台只留一筆）。 */
+function collectGamePrices(
+  perName: { name: string; items: SearchResultItem[] }[]
+): AiGamePrice[] {
+  const seen = new Set<string>();
+  const out: AiGamePrice[] = [];
+  for (const { items } of perName) {
+    for (const it of items) {
+      const key = `${it.title}｜${it.platform_label}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({
+        name: it.title,
+        platform: it.platform_label,
+        priceTwd: it.price_twd,
+        discount: it.discount_pct,
+        saleEnd: it.sale_end,
+      });
+      if (out.length >= MAX_GAMES) return out;
+    }
+  }
+  return out;
+}
+
+export async function POST(request: NextRequest) {
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json(
+      { ok: false, error: "請用 JSON 傳送問題（{ question }）。" },
+      { status: 400 }
+    );
+  }
+  const question = (body as { question?: unknown } | null)?.question;
+  if (typeof question !== "string" || question.trim().length === 0) {
+    return NextResponse.json(
+      { ok: false, error: "請先輸入問題。" },
+      { status: 400 }
+    );
+  }
+  const q = question.trim();
+  if (q.length > MAX_QUESTION_LENGTH) {
+    return NextResponse.json(
+      { ok: false, error: `問題太長了，最多 ${MAX_QUESTION_LENGTH} 字。` },
+      { status: 400 }
+    );
+  }
+
+  // 金鑰沒設定：AI 功能尚未啟用（上線前在 Vercel 加 GEMINI_API_KEY）。
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    return NextResponse.json(
+      { ok: false, error: "AI 功能尚未啟用，請稍後再試。" },
+      { status: 503 }
+    );
+  }
+
+  if (isRateLimited(getClientIp(request))) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: "你問得太快了，每小時最多問 30 次，請稍後再試。",
+      },
+      { status: 429 }
+    );
+  }
+
+  // 第一次 Gemini 呼叫：只抽遊戲名（最多 3 個）。
+  let names: string[];
+  try {
+    const extracted = await callGemini(apiKey, null, EXTRACT_USER_PROMPT(q));
+    names = parseNameList(extracted);
+  } catch (e) {
+    console.warn("[api/ai-ask] 抽取遊戲名失敗：", e);
+    return NextResponse.json(
+      { ok: false, error: "AI 暫時無法回答，請稍後再試。" },
+      { status: 502 }
+    );
+  }
+
+  // 每個遊戲名查價（五平台一次查，跟 /api/search 同一套邏輯）。
+  const perName: { name: string; items: SearchResultItem[] }[] = [];
+  if (names.length > 0) {
+    const settled = await Promise.allSettled(
+      names.map(async (name) => ({
+        name,
+        items: (await searchGames(name, SEARCH_LIMIT_PER_NAME)).results,
+      }))
+    );
+    for (const r of settled) {
+      if (r.status === "fulfilled") perName.push(r.value);
+    }
+  }
+  const games = collectGamePrices(perName);
+
+  // 第二次 Gemini 呼叫：帶價格資料回答。
+  let answer: string;
+  try {
+    answer = await callGemini(
+      apiKey,
+      ANSWER_SYSTEM_PROMPT,
+      `使用者問題：${q}\n\n站內真實價格資料（台灣價；沒有列出的遊戲表示站上目前查不到價格）：\n${formatPriceData(games)}\n\n請用繁體中文回答。`
+    );
+  } catch (e) {
+    console.warn("[api/ai-ask] 生成回答失敗：", e);
+    return NextResponse.json(
+      { ok: false, error: "AI 暫時無法回答，請稍後再試。" },
+      { status: 502 }
+    );
+  }
+
+  return NextResponse.json({ ok: true, answer, games });
+}

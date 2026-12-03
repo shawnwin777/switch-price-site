@@ -3,6 +3,7 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import GachaClient from "@/components/GachaClient";
 import SearchPanel from "@/components/SearchPanel";
+import AiAskPanel from "@/components/AiAskPanel";
 import ShortsCarousel from "@/components/ShortsCarousel";
 import { getCachedShorts } from "@/lib/cached-data";
 import { ADULT_COOKIE_NAME, isShowAdultCookieValue } from "@/lib/adult-filter";
@@ -10,20 +11,27 @@ import { ADULT_COOKIE_NAME, isShowAdultCookieValue } from "@/lib/adult-filter";
 export const metadata: Metadata = {
   title: "今天玩什麼？｜Shawn Game Studio",
   description:
-    "遊戲扭蛋：隨機推薦一款好遊戲，支援預算與折扣篩選；心裡有想玩的遊戲，也可以直接查價，Switch、Steam、Xbox、PS 與免費領取一次比價。",
+    "遊戲扭蛋：隨機推薦一款好遊戲，支援預算與折扣篩選；心裡有想玩的遊戲，也可以直接查價，Switch、Steam、Xbox、PS 與免費領取一次比價；不知道玩什麼、想比較兩款遊戲，問 AI 幫你推薦。",
 };
 
-/** 分頁：隨機扭蛋（預設）／遊戲查價（?tab=search）。
+/** 分頁：隨機扭蛋（預設）／遊戲查價（?tab=search）／問 AI（?tab=ai）。
  *  2026-12-04 shawn 決定：查價併進今天玩什麼？，兩個其實是差不多的東西，
- *  只留一個入口；/search redirect 到這裡（見 app/search/page.tsx）。 */
-type GachaTab = "gacha" | "search";
+ *  只留一個入口；/search redirect 到這裡（見 app/search/page.tsx）。
+ *  問 AI 是第三個分頁（2026-12-04）：自然語言問問題，Gemini 用繁中回答，
+ *  回答帶站上台灣真實價格（見 app/api/ai-ask/route.ts）。 */
+type GachaTab = "gacha" | "search" | "ai";
 
 export default async function GachaPage({
   searchParams,
 }: {
   searchParams: { tab?: string; q?: string };
 }) {
-  const tab: GachaTab = searchParams.tab === "search" ? "search" : "gacha";
+  const tab: GachaTab =
+    searchParams.tab === "search"
+      ? "search"
+      : searchParams.tab === "ai"
+        ? "ai"
+        : "gacha";
   const q = (searchParams.q ?? "").trim().slice(0, 100);
   // 成人 opt-in（2026-12-04）：cookie sgs_show_adult=1 才抽／查色情遊戲，預設不抽。
   const showAdult = isShowAdultCookieValue(
@@ -42,7 +50,8 @@ export default async function GachaPage({
       <h1 className="gacha-title">今天玩什麼？</h1>
       <p className="muted" style={{ marginTop: 0, lineHeight: 1.7 }}>
         遊戲扭蛋：隨機推薦一款好遊戲，不知道玩什麼的時候就抽一支；
-        心裡有想玩的遊戲，直接用查價一次比價。
+        心裡有想玩的遊戲，直接用查價一次比價；想比較兩款遊戲、不知道
+        哪款好玩，問 AI 幫你推薦。
       </p>
 
       {/* YT Shorts 輪播：標題正下方、分頁切換上方，兩個分頁都看得到。 */}
@@ -65,10 +74,20 @@ export default async function GachaPage({
         >
           🔍 遊戲查價
         </Link>
+        <Link
+          href="/gacha?tab=ai"
+          role="tab"
+          aria-selected={tab === "ai"}
+          className={`gacha-tab${tab === "ai" ? " active" : ""}`}
+        >
+          🤖 問 AI
+        </Link>
       </div>
 
       {tab === "search" ? (
         <SearchPanel q={q} showAdult={showAdult} />
+      ) : tab === "ai" ? (
+        <AiAskPanel />
       ) : (
         <GachaClient showAdult={showAdult} />
       )}

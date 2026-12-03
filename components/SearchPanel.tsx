@@ -29,7 +29,7 @@ import AdultToggle from "@/components/AdultToggle";
 import type {
   SearchPlatform,
   SearchResultItem,
-} from "@/app/api/search/route";
+} from "@/lib/search-games";
 
 /** 平台分組順序（跟 LINE 機器人一致：免費領取排最前面）。 */
 const PLATFORM_GROUPS: { key: SearchPlatform; label: string }[] = [
