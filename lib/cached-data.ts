@@ -283,6 +283,7 @@ const getCachedGamePassNewPc = unstable_cache(
 import { fetchPsPlusNew, type PsPlusNewData } from "./ps-plus";
 
 import { fetchFreeGames, type FreeGamesData } from "./free-games";
+import { fetchYoutubeShorts, type ShortsVideo } from "./youtube-shorts";
 import { isConsoleFreeItem } from "./deals-carousel";
 import type { DealsCarouselItem } from "./deals-carousel";
 
@@ -333,6 +334,17 @@ export const getCachedFreeGames = unstable_cache(
   },
   ["free-games-v1"],
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["free-games"] }
+);
+
+/** YouTube Shorts 輪播（/gacha 標題正下方，2026-12-04 shawn 決定）：
+ *  頻道公開 RSS，不用金鑰、不用額度，每小時更新一次。
+ *  抓取失敗回空陣列（/gacha 安靜隱藏整個區塊，不拖垮整頁）。 */
+export const getCachedShorts = unstable_cache(
+  async (): Promise<ShortsVideo[]> => {
+    return fetchYoutubeShorts().catch(() => [] as ShortsVideo[]);
+  },
+  ["youtube-shorts-v1"],
+  { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["youtube-shorts"] }
 );
 
 /** PS Plus 本月新進（/console 家機頁 PS PLUS 分頁，伺服器端抓取、

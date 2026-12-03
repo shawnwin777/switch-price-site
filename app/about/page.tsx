@@ -112,6 +112,40 @@ export default function AboutPage() {
             </span>
           </a>
         </li>
+        <li>
+          <a
+            href="https://line.me/R/ti/p/@518huxix"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="home-about-social-link"
+          >
+            <span className="home-about-social-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path
+                  d="M5 4h14a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-8.5L7 19.5v-3.5H5a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Z"
+                  stroke="#06C755"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <text
+                  x="12"
+                  y="12.6"
+                  textAnchor="middle"
+                  fontSize="5.2"
+                  fontWeight="800"
+                  fill="#06C755"
+                >
+                  LINE
+                </text>
+              </svg>
+            </span>
+            <span className="home-about-social-text">
+              <span className="home-about-social-name">LINE 官方帳號</span>
+              <span className="home-about-social-handle">@518huxix</span>
+            </span>
+          </a>
+        </li>
       </ul>
 
       <h2>支持本站</h2>

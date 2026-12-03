@@ -4,17 +4,19 @@ import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "re
 import Image from "next/image";
 import Link from "next/link";
 import { createSupabaseBrowserClient } from "@/lib/supabase-client";
+import { InstallHint, useInstallApp } from "./InstallAppButton";
 
 /** /home 首頁斜切抽屜選單（2026-11-23 shawn 定；順序 2026-12-04 shawn 定）。
- *  左邊是斜切品牌板（SGS logo＋標語），右邊是七個選單，順序：
- *  今天玩什麼？ → /gacha（第一格，遊戲扭蛋，沒有預覽、不開抽屜，
- *  點了直接進頁面）、查價 → /search（第二格，遊戲查價，同樣不開抽屜、
+ *  左邊是斜切品牌板（SGS logo＋標語），右邊是六個選單，順序：
+ *  今天玩什麼？ → /gacha（第一格，遊戲扭蛋＋查價，沒有預覽、不開抽屜，
  *  點了直接進頁面）、SWITCH → /switch-price、PC GAMES → /deals、
- *  GAMING CONSOLE → /console、會員登入 → /login?next=/home（第六格，
+ *  GAMING CONSOLE → /console、會員登入 → /login?next=/home（第五格，
  *  關於我正上方；首頁不顯示上方導覽列，登入入口在這裡，點了直接進
  *  登入頁、不開抽屜，2026-11-25 shawn：抽屜裡的「前往登入」不好按）、
- *  關於我 → /about（第七格，2026-11-26 從展開面板拉出來獨立成頁，
+ *  關於我 → /about（第六格，2026-11-26 從展開面板拉出來獨立成頁，
  *  點了直接進頁面、不再跳到封面；滑過去照樣展開預覽，跟其他選單一樣）。
+ *  查價原本是獨立一格（/search，2026-12-04 上線），同日 shawn 決定併進
+ *  今天玩什麼？（兩個差不多），選單只留今天玩什麼？。
  *  hover／點按其他選單時，品牌板像抽屜一樣被抽走（向左滑出＋微斜），
  *  露出底下的預覽圖列，停在那裡不彈回；移開後延遲一下才收回。
  *  SWITCH 預覽 = 站內特價 Switch 遊戲（Nintendo CDN 封面）；
@@ -46,7 +48,11 @@ export interface HomePreviews {
   console: HomePreviewItem[];
 }
 
-type MenuKey = "login" | "switch" | "pc" | "console" | "gacha" | "search" | "about";
+/** PWA 安裝入口（2026-12-04 shawn 決定：首頁選單最後一格「安裝 App」，
+ *  跟手機版導覽列的「app」小框按鈕共用同一套邏輯，見
+ *  components/InstallAppButton.tsx 的 useInstallApp）。 */
+
+type MenuKey = "login" | "switch" | "pc" | "console" | "gacha" | "about";
 
 /** 關抽屜前的停頓（毫秒）：滑鼠離開選單／預覽區後先等一下，
  *  避免在兩個區域之間移動時閃爍、也做出「停在那裡」的感覺。 */
@@ -63,7 +69,7 @@ const MENU: {
     key: "gacha",
     href: "/gacha",
     title: "今天玩什麼？",
-    sub: "遊戲扭蛋 · 隨機推薦一款好遊戲",
+    sub: "遊戲扭蛋＋查價 · 隨機推薦一款好遊戲，也能查價比價",
     icon: (
       <svg
         viewBox="0 0 24 24"
@@ -79,25 +85,6 @@ const MENU: {
         <circle cx="12" cy="12" r="1.1" fill="currentColor" stroke="none" />
         <circle cx="8.5" cy="15.5" r="1.1" fill="currentColor" stroke="none" />
         <circle cx="15.5" cy="15.5" r="1.1" fill="currentColor" stroke="none" />
-      </svg>
-    ),
-  },
-  {
-    key: "search",
-    href: "/search",
-    title: "查價",
-    sub: "遊戲查價 · 輸入遊戲名，五平台一次比價",
-    icon: (
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <circle cx="11" cy="11" r="7" />
-        <path d="M21 21l-4.5-4.5" />
       </svg>
     ),
   },
@@ -355,6 +342,40 @@ function AboutPreview() {
             </span>
           </a>
         </li>
+        <li>
+          <a
+            href="https://line.me/R/ti/p/@518huxix"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="home-about-social-link"
+          >
+            <span className="home-about-social-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path
+                  d="M5 4h14a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-8.5L7 19.5v-3.5H5a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Z"
+                  stroke="#06C755"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <text
+                  x="12"
+                  y="12.6"
+                  textAnchor="middle"
+                  fontSize="5.2"
+                  fontWeight="800"
+                  fill="#06C755"
+                >
+                  LINE
+                </text>
+              </svg>
+            </span>
+            <span className="home-about-social-text">
+              <span className="home-about-social-name">LINE 官方帳號</span>
+              <span className="home-about-social-handle">@518huxix</span>
+            </span>
+          </a>
+        </li>
       </ul>
       <div className="home-about-donate">
         <p className="home-about-donate-text">
@@ -383,6 +404,9 @@ export default function HomeMenu({ previews }: { previews: HomePreviews }) {
   const [active, setActive] = useState<MenuKey | null>(null);
   const [loggedIn, setLoggedIn] = useState(false);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // PWA 安裝（2026-12-04）：共用 useInstallApp（beforeinstallprompt 存起來，
+  // 點了再 prompt()；裝好後把「安裝 App」這一格隱藏；沒提示就顯示操作說明）。
+  const { installed, showHint, install } = useInstallApp();
 
   // 已登入時藏起「會員登入」卡（點了只會導回首頁、容易誤導）；
   // 跟上方導覽列一樣用瀏覽器端 auth 狀態（首頁是 ISR 快取，不能由 server 端依使用者決定）。
@@ -421,12 +445,11 @@ export default function HomeMenu({ previews }: { previews: HomePreviews }) {
 
   /** 觸控裝置點連結：第一次點先展開預覽、留在本頁，
    *  已經展開時再點才真的進連結；手機寬度不攔截、直接進連結，
-   *  桌機 hover 不受影響。會員登入、今天玩什麼？與查價不攔截：點了直接進連結。 */
+   *  桌機 hover 不受影響。會員登入、今天玩什麼？不攔截：點了直接進連結。 */
   const handleLinkClick = (key: MenuKey, e: MouseEvent) => {
     if (
       key !== "login" &&
       key !== "gacha" &&
-      key !== "search" &&
       typeof window !== "undefined" &&
       window.matchMedia("(hover: none)").matches &&
       !isMobileWidth()
@@ -501,16 +524,16 @@ export default function HomeMenu({ previews }: { previews: HomePreviews }) {
           );
           const common = {
             className: `home-menu-item${isActive ? " is-active" : ""}`,
-            /* 會員登入、今天玩什麼？與查價不開抽屜：hover／focus 也不展開預覽，
+            /* 會員登入、今天玩什麼？不開抽屜：hover／focus 也不展開預覽，
              * 點了直接進連結。手機寬度不展開預覽：點按時 hover／focus 的合成事件
              * 也不要先把預覽展開、把頁面拉長。
              * 關於我現在是連到 /about 的連結（2026-11-26），跟其他選項一樣
              * 滑過去就展開預覽、點了進頁面，不再是開關面板的按鈕。 */
             onMouseEnter: () => {
-              if (item.key !== "login" && item.key !== "gacha" && item.key !== "search" && !isMobileWidth()) open(item.key);
+              if (item.key !== "login" && item.key !== "gacha" && !isMobileWidth()) open(item.key);
             },
             onFocus: () => {
-              if (item.key !== "login" && item.key !== "gacha" && item.key !== "search" && !isMobileWidth()) open(item.key);
+              if (item.key !== "login" && item.key !== "gacha" && !isMobileWidth()) open(item.key);
             },
           };
           return (
@@ -524,6 +547,45 @@ export default function HomeMenu({ previews }: { previews: HomePreviews }) {
             </Link>
           );
         })}
+        {/* PWA 安裝（2026-12-04）：首頁選單最後一格，在「關於我」正下方；
+         *  裝好後隱藏；只在首頁出現。 */}
+        {!installed && (
+          <>
+            <button
+              type="button"
+              className="home-menu-item"
+              onClick={install}
+              aria-label="安裝 App"
+            >
+              <span className="home-menu-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M12 3v11" />
+                  <path d="M7.5 10.5 12 15l4.5-4.5" />
+                  <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+                </svg>
+              </span>
+              <span className="home-menu-item-text">
+                <span className="home-menu-item-title">安裝 App</span>
+                <span className="home-menu-item-sub">
+                  安裝到主畫面 · 像 App 一樣快速開啟
+                </span>
+              </span>
+              <span className="home-menu-arrow" aria-hidden="true">
+                →
+              </span>
+            </button>
+            {showHint && (
+              <InstallHint className="home-install-hint" />
+            )}
+          </>
+        )}
       </nav>
     </section>
   );

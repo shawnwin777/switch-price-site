@@ -1,18 +1,116 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { cookies } from "next/headers";
 import GachaClient from "@/components/GachaClient";
+import SearchPanel from "@/components/SearchPanel";
+import ShortsCarousel from "@/components/ShortsCarousel";
+import { getCachedShorts } from "@/lib/cached-data";
 import { ADULT_COOKIE_NAME, isShowAdultCookieValue } from "@/lib/adult-filter";
 
 export const metadata: Metadata = {
   title: "今天玩什麼？｜Shawn Game Studio",
   description:
-    "遊戲扭蛋：隨機推薦一款好遊戲。Switch、Steam、PS、Xbox、免費遊戲都可以抽，支援預算與折扣篩選。",
+    "遊戲扭蛋：隨機推薦一款好遊戲，支援預算與折扣篩選；心裡有想玩的遊戲，也可以直接查價，Switch、Steam、Xbox、PS 與免費領取一次比價。",
 };
 
-export default function GachaPage() {
-  // 成人 opt-in（2026-12-04）：cookie sgs_show_adult=1 才抽色情遊戲，預設不抽。
+/** 分頁：隨機扭蛋（預設）／遊戲查價（?tab=search）。
+ *  2026-12-04 shawn 決定：查價併進今天玩什麼？，兩個其實是差不多的東西，
+ *  只留一個入口；/search redirect 到這裡（見 app/search/page.tsx）。 */
+type GachaTab = "gacha" | "search";
+
+export default async function GachaPage({
+  searchParams,
+}: {
+  searchParams: { tab?: string; q?: string };
+}) {
+  const tab: GachaTab = searchParams.tab === "search" ? "search" : "gacha";
+  const q = (searchParams.q ?? "").trim().slice(0, 100);
+  // 成人 opt-in（2026-12-04）：cookie sgs_show_adult=1 才抽／查色情遊戲，預設不抽。
   const showAdult = isShowAdultCookieValue(
     cookies().get(ADULT_COOKIE_NAME)?.value
   );
-  return <GachaClient showAdult={showAdult} />;
+  // YT Shorts 輪播（2026-12-04）：頻道公開 RSS、每小時快取；抓不到回空陣列，
+  // ShortsCarousel 會安靜隱藏整個區塊。
+  const shorts = await getCachedShorts();
+  const searchHref = q
+    ? `/gacha?tab=search&q=${encodeURIComponent(q)}`
+    : "/gacha?tab=search";
+
+  return (
+    <div className="container narrow gacha-shell" style={{ paddingBottom: 48 }}>
+      <p className="gacha-kicker">CYBER LOTTERY · 賽博扭蛋</p>
+      <h1 className="gacha-title">今天玩什麼？</h1>
+      <p className="muted" style={{ marginTop: 0, lineHeight: 1.7 }}>
+        遊戲扭蛋：隨機推薦一款好遊戲，不知道玩什麼的時候就抽一支；
+        心裡有想玩的遊戲，直接用查價一次比價。
+      </p>
+
+      {/* YT Shorts 輪播：標題正下方、分頁切換上方，兩個分頁都看得到。 */}
+      <ShortsCarousel videos={shorts} />
+
+      <div className="gacha-tabs" role="tablist" aria-label="找遊戲方式">
+        <Link
+          href="/gacha"
+          role="tab"
+          aria-selected={tab === "gacha"}
+          className={`gacha-tab${tab === "gacha" ? " active" : ""}`}
+        >
+          🎲 隨機扭蛋
+        </Link>
+        <Link
+          href={searchHref}
+          role="tab"
+          aria-selected={tab === "search"}
+          className={`gacha-tab${tab === "search" ? " active" : ""}`}
+        >
+          🔍 遊戲查價
+        </Link>
+      </div>
+
+      {tab === "search" ? (
+        <SearchPanel q={q} showAdult={showAdult} />
+      ) : (
+        <GachaClient showAdult={showAdult} />
+      )}
+
+      {/* LINE 導流（2026-12-04）：頁面最底部，抽獎／查價結果之下。 */}
+      <a
+        href="https://line.me/R/ti/p/@518huxix"
+        target="_blank"
+        rel="noopener noreferrer"
+        className="gacha-line-banner"
+      >
+        <span className="gacha-line-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="M5 4h14a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-8.5L7 19.5v-3.5H5a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Z"
+              stroke="#06C755"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <text
+              x="12"
+              y="12.6"
+              textAnchor="middle"
+              fontSize="5.2"
+              fontWeight="800"
+              fill="#06C755"
+            >
+              LINE
+            </text>
+          </svg>
+        </span>
+        <span className="gacha-line-text">
+          <span className="gacha-line-title">相同功能 LINE 上面也有囉！</span>
+          <span className="gacha-line-sub">
+            加 LINE 官方帳號 @518huxix，查價、扭蛋隨時用
+          </span>
+        </span>
+        <span className="gacha-line-arrow" aria-hidden="true">
+          →
+        </span>
+      </a>
+    </div>
+  );
 }

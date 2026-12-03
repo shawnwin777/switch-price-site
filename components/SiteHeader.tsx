@@ -6,6 +6,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { createSupabaseBrowserClient } from "@/lib/supabase-client";
 import { isAdminEmail } from "@/lib/admin";
+import { InstallHint, useInstallApp } from "./InstallAppButton";
 
 /** 導覽列連結圖標：跟首頁選單同一套 inline SVG（stroke 1.8、圓角），
  *  18px，只做裝飾、文字才是連結名稱。 */
@@ -34,6 +35,9 @@ export default function SiteHeader() {
    *  （.nav-fab，position: fixed，跟著捲動一直在）；點開後選單是
    *  固定在按鈕下方的下拉面板（.nav.nav-open），點連結或換頁自動收起。 */
   const [menuOpen, setMenuOpen] = useState(false);
+  // PWA 安裝（2026-12-04）：跟首頁選單「安裝 App」同一套 useInstallApp；
+  // 小框按鈕放在登入那一列的右端（導覽列最後面），裝好後隱藏。
+  const { installed, showHint, install, dismissHint } = useInstallApp();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -114,6 +118,17 @@ export default function SiteHeader() {
             </NavIcon>
             首頁
           </Link>
+          <Link href="/gacha">
+            <NavIcon>
+              <rect x="3" y="3" width="18" height="18" rx="4" />
+              <circle cx="8.5" cy="8.5" r="1.1" fill="currentColor" stroke="none" />
+              <circle cx="15.5" cy="8.5" r="1.1" fill="currentColor" stroke="none" />
+              <circle cx="12" cy="12" r="1.1" fill="currentColor" stroke="none" />
+              <circle cx="8.5" cy="15.5" r="1.1" fill="currentColor" stroke="none" />
+              <circle cx="15.5" cy="15.5" r="1.1" fill="currentColor" stroke="none" />
+            </NavIcon>
+            今天玩什麼？
+          </Link>
           <Link href="/switch-price">
             <NavIcon>
               <rect x="2.5" y="6" width="19" height="12" rx="3" />
@@ -140,24 +155,6 @@ export default function SiteHeader() {
             </NavIcon>
             家機特價
           </Link>
-          <Link href="/gacha">
-            <NavIcon>
-              <rect x="3" y="3" width="18" height="18" rx="4" />
-              <circle cx="8.5" cy="8.5" r="1.1" fill="currentColor" stroke="none" />
-              <circle cx="15.5" cy="8.5" r="1.1" fill="currentColor" stroke="none" />
-              <circle cx="12" cy="12" r="1.1" fill="currentColor" stroke="none" />
-              <circle cx="8.5" cy="15.5" r="1.1" fill="currentColor" stroke="none" />
-              <circle cx="15.5" cy="15.5" r="1.1" fill="currentColor" stroke="none" />
-            </NavIcon>
-            今天玩什麼？
-          </Link>
-          <Link href="/search">
-            <NavIcon>
-              <circle cx="11" cy="11" r="7" />
-              <path d="M21 21l-4.5-4.5" />
-            </NavIcon>
-            查價
-          </Link>
           {email && isAdminEmail(email) && (
             <Link href="/taiwan">台灣完整目錄</Link>
           )}
@@ -174,29 +171,49 @@ export default function SiteHeader() {
             </NavIcon>
             收藏排行
           </Link>
-          {!authChecked ? (
-            <span className="user-chip" aria-hidden="true">
-              &nbsp;
-            </span>
-          ) : email ? (
-            <>
-              <span className="user-chip">{email}</span>
-              <button type="button" className="btn" onClick={signOut}>
-                登出
+          {/* 登入列＋安裝小框：同一列，安裝按鈕在右端（導覽列最後面）。
+           *  手機版下拉選單裡登入是最後一列，小框就跟它同一列靠右；
+           *  已登入時登入變成信箱＋登出，小框一樣在那一區的右邊。
+           *  2026-12-04 shawn 指定：不要放第一個（容易誤觸）。 */}
+          <div className="nav-user-row">
+            {!authChecked ? (
+              <span className="user-chip" aria-hidden="true">
+                &nbsp;
+              </span>
+            ) : email ? (
+              <>
+                <span className="user-chip">{email}</span>
+                <button type="button" className="btn" onClick={signOut}>
+                  登出
+                </button>
+              </>
+            ) : (
+              <Link href={loginHref}>
+                <NavIcon>
+                  <circle cx="12" cy="8" r="4" />
+                  <path d="M4 21c1.5-3.5 4.5-5 8-5s6.5 1.5 8 5" />
+                </NavIcon>
+                登入
+              </Link>
+            )}
+            {!installed && (
+              <button
+                type="button"
+                className="nav-app-btn"
+                onClick={install}
+                aria-label="安裝 App"
+              >
+                app
               </button>
-            </>
-          ) : (
-            <Link href={loginHref}>
-              <NavIcon>
-                <circle cx="12" cy="8" r="4" />
-                <path d="M4 21c1.5-3.5 4.5-5 8-5s6.5 1.5 8 5" />
-              </NavIcon>
-              登入
-            </Link>
-          )}
+            )}
+          </div>
         </nav>
       </div>
     </header>
+    {/* 沒系統安裝提示時的操作說明：固定在右上角的泡泡，點 ✕ 關閉。 */}
+    {showHint && (
+      <InstallHint className="nav-install-hint" onClose={dismissHint} />
+    )}
     </>
   );
 }

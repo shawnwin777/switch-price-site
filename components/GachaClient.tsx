@@ -202,14 +202,7 @@ export default function GachaClient({ showAdult }: { showAdult: boolean }) {
   };
 
   return (
-    <div className="container narrow gacha-shell" style={{ paddingBottom: 48 }}>
-      <p className="gacha-kicker">CYBER LOTTERY · 賽博扭蛋</p>
-      <h1 className="gacha-title">今天玩什麼？</h1>
-      <p className="muted" style={{ marginTop: 0, lineHeight: 1.7 }}>
-        遊戲扭蛋：隨機推薦一款好遊戲，不知道玩什麼的時候就抽一支。
-        每次抽樣都是隨機的，結果不會重複出現已經抽過的遊戲。
-      </p>
-
+    <>
       <div className="filter-row" role="group" aria-label="平台">
         {PLATFORM_CHIPS.map((chip) => {
           const color = PLATFORM_COLORS[chip.value];
@@ -501,6 +494,6 @@ export default function GachaClient({ showAdult }: { showAdult: boolean }) {
           </p>
         </div>
       )}
-    </div>
+    </>
   );
 }
