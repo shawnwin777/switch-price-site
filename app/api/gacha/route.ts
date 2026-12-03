@@ -244,7 +244,19 @@ function searchEligible(x: SearchResultItem): boolean {
   if (price === null) return false;
   if (!isFutureSaleEnd(x.sale_end)) return false;
   if (DLC_TITLE_RE.test(x.title)) return false;
+  if (isPornTitle(x.title) || isPornTitle(x.title_en)) return false;
   return true;
+}
+
+/** 色情遊戲標題特徵（只擋色情，不擋暴力等其他 18+ 內容）。
+ *  2026-12-04 shawn 決定：扭蛋擋掉色情遊戲就好，其他 18+ 照常推薦。
+ *  注意：標題看不出來的色情遊戲擋不到（DB 沒有分級欄位），例如
+ *  Hidden Pleasure 這類標題乾淨的成人向作品。 */
+const PORN_TITLE_RE =
+  /(?:hentai|eroge|\bero\b|\bsex\b|\bsexy\b|porn|\br18\b|r-18|18\+|18禁|ecchi|\boppai\b|\bntr\b|futanari|ahegao|\berotic\b|\blewd\b|\bnude\b|nudity|\bstrip\b|エロ|色情|成人|情色|裸體|全裸|脫衣|巨乳|爆乳|調教|凌辱|痴漢|淫|援交|媚藥|性愛|做愛|露骨)/i;
+
+function isPornTitle(title: string | null | undefined): boolean {
+  return title != null && PORN_TITLE_RE.test(title);
 }
 
 /** 全平台扭蛋的平台歸屬（V5.8 gachaPlatformMatch，改用搜尋 API 的
@@ -470,6 +482,8 @@ async function sampleSwitch(
       if (g.product_type === "dlc") continue;
       const name = g.title_zh || g.title_en;
       if (!name) continue;
+      // 色情遊戲不推薦（2026-12-04 shawn 決定；只擋色情，其他 18+ 照常）。
+      if (isPornTitle(g.title_zh) || isPornTitle(g.title_en)) continue;
       const price = moneyValue(r.price_twd);
       if (price === null) continue;
       candidates.push({
@@ -509,11 +523,14 @@ async function sampleFree(
     return [];
   }
   // 免費必須 is_free 且 0 元、特價未截止；API 已排本體優先、截止日近→遠。
+  // 色情遊戲不推薦（2026-12-04 shawn 決定）。
   const eligible = rows.filter(
     (x) =>
       x.is_free === true &&
       moneyValue(x.price_twd) === 0 &&
-      isFutureSaleEnd(x.sale_end)
+      isFutureSaleEnd(x.sale_end) &&
+      !isPornTitle(x.title) &&
+      !isPornTitle(x.title_en)
   );
   const deduped = [
     ...new Map(
