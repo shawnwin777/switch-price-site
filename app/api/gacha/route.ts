@@ -237,7 +237,7 @@ function isFutureSaleEnd(saleEnd: string | null | undefined): boolean {
  *  Switch DB 抽樣走 product_type（見 sampleSwitch），不用這套。
  *  組合包／豪華版／完全版不排除（含本體）。 */
 const DLC_TITLE_RE =
-  /(?:\bdlc\b|add[\s-]?ons?|追加內容|追加内容|追加劇情|追加角色|追加關卡|追加任務|追加地圖|追加服裝|追加道具|追加武器|劇情發布|季票|擴充包|擴充內容|擴張包|升級包|角色包|造型包|服裝包|武器包|道具包|原聲帶|虛擬貨幣|試玩版|\bdemo\b|\btrial\b|season pass|expansion(?: pack| pass)?|upgrade pack|character pass|fighter'?s? pass|costume pack|skin pack|weapon pack|soundtrack|battle pass|starter pack|currency pack)/i;
+  /(?:\bdlc\b|add[\s-]?ons?|追加內容|追加内容|追加劇情|追加角色|追加關卡|追加任務|追加地圖|追加服裝|追加道具|追加武器|劇情發布|季票|擴充包|擴充內容|擴張包|升級包|角色(?:包|套組)|造型(?:包|套組)|服裝(?:包|套組)|武器(?:包|套組)|道具(?:包|套組)|原聲帶|虛擬貨幣|試玩版|\bdemo\b|\btrial\b|season pass|expansion(?: pack| pass)?|upgrade pack|character pass|fighter'?s? pass|costume pack|skin pack|weapon pack|soundtrack|battle pass|starter pack|currency pack)/i;
 
 function searchEligible(x: SearchResultItem): boolean {
   const price = moneyValue(x.price_twd);
