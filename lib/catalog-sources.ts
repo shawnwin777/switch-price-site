@@ -87,6 +87,27 @@ export interface CatalogListEntry {
     discountPct: number | null;
     currency: string;
   } | null;
+  /** 人數（2026-12-04）：單機／鄰近主機／線上三段 min／max，null＝來源沒給。
+   *  欄位對照（已實測，瑪利歐賽車世界＋星露谷）：
+   *  - 單機 players_local_* ＝ JP `player` ＝ EU `players_from/to_system_i`
+   *  - 鄰近主機 players_system_* ＝ JP `lplayer` ＝ EU `players_from/to_local_i`
+   *  - 線上 players_online_* ＝ JP `nplayer` ＝ EU `players_from/to_online_i`
+   *  注意 EU 的 local／system 命名跟直覺相反：system 才是單機（1 台主機，
+   *  MKW 1~4＝TV 分割畫面）、local 是鄰近主機通訊（多台主機，MKW 2~8），
+   *  以數字為準、不要以名字猜；JP 的 player／lplayer／nplayer 則與中文
+   *  名稱一一對應（player＝單機、lplayer＝鄰近主機、nplayer＝線上）。 */
+  players?: {
+    localMin: number | null;
+    localMax: number | null;
+    systemMin: number | null;
+    systemMax: number | null;
+    onlineMin: number | null;
+    onlineMax: number | null;
+  } | null;
+  /** 支援語言（2026-12-04）：JP lang 陣列原值（zh_TW／zh_CN 分開）；
+   *  EU language_availability（單一逗號字串拆成的陣列，只有 "chinese"，
+   *  分不開簡／繁）。 */
+  languages?: string[] | null;
 }
 
 /** 單一來源的抓取結果（永遠有值，失敗也以 failed 回報、不拋錯）。 */
@@ -385,6 +406,102 @@ function parseSaleEnd(raw: unknown): string | null {
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
 
+/** JP 人數範圍解析："1~4"／"1"／"1~40" → [min, max]；null／解析失敗 → [null, null]。
+ *  JP 欄位是單元素陣列（如 ["1~4"]），取第一個元素。 */
+export function parseJpPlayerRange(v: unknown): [number | null, number | null] {
+  const raw = Array.isArray(v) ? v[0] : v;
+  if (typeof raw !== "string") return [null, null];
+  const m = raw.trim().match(/^(\d+)(?:\s*~\s*(\d+))?$/);
+  if (!m) return [null, null];
+  const min = Number(m[1]);
+  const max = m[2] != null ? Number(m[2]) : min;
+  return [min, max];
+}
+
+/** EU Solr 人數解析：from／to 兩個整數欄位 → [min, max]；任一缺失 → [null, null]。 */
+function parseEuPlayerRange(
+  from: unknown,
+  to: unknown
+): [number | null, number | null] {
+  const f = typeof from === "number" ? from : null;
+  const t = typeof to === "number" ? to : null;
+  if (f == null || t == null) return [null, null];
+  return [f, t];
+}
+
+/** 由人數三段判定是否多人：任一 max > 1 → true；全部已知 max 都是 1 → false；
+ *  完全沒人數資料 → null（未知，不要猜）。 */
+export function isMultiplayerFromPlayers(
+  p: CatalogListEntry["players"]
+): boolean | null {
+  if (!p) return null;
+  const maxes = [p.localMax, p.systemMax, p.onlineMax].filter(
+    (x): x is number => x != null
+  );
+  if (maxes.length === 0) return null;
+  return maxes.some((x) => x > 1);
+}
+
+/** 條目的人數／語言 → games 欄位值（planCatalogSync 新遊戲＋既有遊戲回填共用）。
+ *  條目完全沒人數也沒語言資料時回 null（不要寫一列全 NULL 的回填）。
+ *  - has_chinese_trad／simp：只有 JP 分得開（lang 含 zh_TW／zh_CN）；
+ *    EU 的 "chinese" 分不開——有 "chinese" 時兩個都留 null（不猜），
+ *    沒 "chinese" 時兩個都是 false（EU 清單是完整清單，沒列就是不支援）。
+ *  - languages：JP 存 lang 陣列原值；EU 存 language_availability 拆開的陣列。
+ *  - is_multiplayer：任一 max>1 → true；已知 max 全是 1 → false；沒人數資料 → null。 */
+export function playersLangFromEntry(e: CatalogListEntry): {
+  players_local_min: number | null;
+  players_local_max: number | null;
+  players_system_min: number | null;
+  players_system_max: number | null;
+  players_online_min: number | null;
+  players_online_max: number | null;
+  has_chinese_trad: boolean | null;
+  has_chinese_simp: boolean | null;
+  languages: string[] | null;
+  players_lang_source: string;
+  is_multiplayer: boolean | null;
+} | null {
+  const p = e.players ?? null;
+  const langs = e.languages ?? null;
+  const hasPlayers =
+    p != null &&
+    [p.localMin, p.localMax, p.systemMin, p.systemMax, p.onlineMin, p.onlineMax].some(
+      (x) => x != null
+    );
+  const hasLangs = langs != null && langs.length > 0;
+  if (!hasPlayers && !hasLangs) return null;
+  let trad: boolean | null = null;
+  let simp: boolean | null = null;
+  if (e.source === "jp-search") {
+    if (langs) {
+      trad = langs.includes("zh_TW");
+      simp = langs.includes("zh_CN");
+    }
+  } else if (e.source === "eu-solr") {
+    if (langs) {
+      // EU 清單完整：沒 "chinese" 就是不支援中文；有也分不開簡／繁，不猜。
+      if (!langs.includes("chinese")) {
+        trad = false;
+        simp = false;
+      }
+    }
+  }
+  return {
+    players_local_min: p?.localMin ?? null,
+    players_local_max: p?.localMax ?? null,
+    players_system_min: p?.systemMin ?? null,
+    players_system_max: p?.systemMax ?? null,
+    players_online_min: p?.onlineMin ?? null,
+    players_online_max: p?.onlineMax ?? null,
+    has_chinese_trad: trad,
+    has_chinese_simp: simp,
+    languages: langs,
+    players_lang_source: e.source,
+    is_multiplayer: isMultiplayerFromPlayers(p),
+  };
+}
+
 /** EU Solr 文件 → 條目（/en/ GAME 有 nsuid 共 20,217 筆）。
  *  nsuid_txt 是陣列（常含 7001 本體＋7007 DLC），取 7001 者；
  *  system_names_txt 過濾 Switch／Switch 2（排除 Wii U／3DS／手機遊戲）；
@@ -413,6 +530,29 @@ export function parseEuSolrDocs(docs: unknown[]): CatalogListEntry[] {
     // 但 BOTW de 三欄皆 89.98（與價格 API €69.99 不符），故需交叉驗證。
     const regularRaw = parseRawNumber(d?.price_regular_f);
     const lowestRaw = parseRawNumber(d?.price_lowest_f);
+    // 人數（2026-12-04）：EU 的 local／system 命名跟直覺相反——
+    // system 才是單機（MKW 1~4＝TV 分割畫面）、local 是鄰近主機通訊
+    // （MKW 2~8），以數字為準（見 CatalogListEntry.players 註解）。
+    const [localMin, localMax] = parseEuPlayerRange(
+      d?.players_from_system_i,
+      d?.players_to_system_i
+    );
+    const [systemMin, systemMax] = parseEuPlayerRange(
+      d?.players_from_local_i,
+      d?.players_to_local_i
+    );
+    const [onlineMin, onlineMax] = parseEuPlayerRange(
+      d?.players_from_online_i,
+      d?.players_to_online_i
+    );
+    // 語言：language_availability 是單元素陣列、內含逗號分隔字串
+    // （"japanese, english, ..., chinese, ..."），拆成陣列；只有
+    // "chinese"，分不開簡／繁（見 playersLangFromEntry）。
+    const langRaw = asStrArray(d?.language_availability)[0] ?? "";
+    const languages = langRaw
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
     out.push({
       titleId: nsuid,
       title,
@@ -424,6 +564,15 @@ export function parseEuSolrDocs(docs: unknown[]): CatalogListEntry[] {
       // 16:9 主視覺（本站卡片就是 16:9 框）；Solr 抓取時需列入 fl 欄位。
       coverUrl: asStr(d?.image_url_h16x9_s) || null,
       productKind: "game",
+      players: {
+        localMin,
+        localMax,
+        systemMin,
+        systemMax,
+        onlineMin,
+        onlineMax,
+      },
+      languages: languages.length > 0 ? languages : null,
       referencePrice:
         regularRaw != null || lowestRaw != null
           ? {
@@ -472,6 +621,14 @@ export function parseJpSearchItems(items: unknown[]): CatalogListEntry[] {
       : null;
     const regularRaw = dprice ?? pprice;
     const effectiveRaw = current ?? sprice ?? dprice ?? pprice;
+    // 人數／語言（2026-12-04）：player＝單機、lplayer＝鄰近主機、
+    // nplayer＝線上（皆為 ["1~4"] 形式的單元素陣列）；lang 陣列含
+    // zh_TW／zh_CN（分得開簡／繁）。DLC 列這些欄位是 null（但 DLC
+    // 已在上方被 7001 過濾掉，不會進來）。
+    const [localMin, localMax] = parseJpPlayerRange(it?.player);
+    const [systemMin, systemMax] = parseJpPlayerRange(it?.lplayer);
+    const [onlineMin, onlineMax] = parseJpPlayerRange(it?.nplayer);
+    const langs = asStrArray(it?.lang);
     out.push({
       titleId: nsuid,
       title,
@@ -482,6 +639,15 @@ export function parseJpSearchItems(items: unknown[]): CatalogListEntry[] {
       salesDate: asStr(it?.sdate) || null,
       coverUrl,
       productKind: "game",
+      players: {
+        localMin,
+        localMax,
+        systemMin,
+        systemMax,
+        onlineMin,
+        onlineMax,
+      },
+      languages: langs.length > 0 ? langs : null,
       storePrice:
         regularRaw != null || effectiveRaw != null
           ? {
@@ -1030,7 +1196,9 @@ export async function fetchNaAlgoliaPages(
   };
 }
 
-/** EU Solr 分頁：/en/ select，fq=type:GAME＋nsuid_txt:*，rows=1000。 */
+/** EU Solr 分頁：/en/ select，fq=type:GAME＋nsuid_txt:*，rows=1000。
+ *  fl 含人數三段（players_from/to_*_i）與語言（language_availability），
+ *  供 parseEuSolrDocs 解析（2026-12-04）。 */
 export async function fetchEuSolrPages(
   startPage: number,
   pageCount: number
@@ -1039,7 +1207,7 @@ export async function fetchEuSolrPages(
     const url =
       `https://search.nintendo-europe.com/en/select?q=*&fq=type%3AGAME` +
       `&fq=nsuid_txt%3A*&rows=${EU_PAGE_SIZE}&start=${page * EU_PAGE_SIZE}` +
-      `&wt=json&fl=title,nsuid_txt,product_code_txt,system_names_txt,dates_released_dts,image_url_h16x9_s`;
+      `&wt=json&fl=title,nsuid_txt,product_code_txt,system_names_txt,dates_released_dts,image_url_h16x9_s,players_from_local_i,players_to_local_i,players_from_system_i,players_to_system_i,players_from_online_i,players_to_online_i,language_availability`;
     const { ok, status, text } = await fetchTextRetry(url);
     if (!ok) throw new Error(`EU Solr HTTP ${status}（start=${page * EU_PAGE_SIZE}）`);
     const data = JSON.parse(text) as {
@@ -1408,6 +1576,10 @@ export interface ExistingGameLite {
   /** 可查價國家數（games.price_countries；目錄同步步驟 2 讀取時有欄位才帶，
    *  供 §4e-2 全量重算比對用；缺欄位時為 undefined）。 */
   price_countries?: number | null;
+  /** 人數／語言資料來源（2026-12-04）：null＝尚未填過人數／語言，
+   *  回填時以此判斷該遊戲需不需要補（見 planCatalogSync 的
+   *  maybeFillExistingPlayersLang）。 */
+  players_lang_source?: string | null;
 }
 
 export interface ExistingRegionId {
@@ -1433,6 +1605,21 @@ export interface NewGameRow {
    *  EU Solr dates_released_dts、JP XML SalesDate、AU Algolia date_timestamp；
    *  TW/HK 清單沒有）；沒有時為 null，等回填腳本或日後來源補。 */
   release_date: string | null;
+  /** 人數／語言（2026-12-04）：來源條目的人數／語言（見 playersLangFromEntry），
+   *  沒有時全部為 null（新遊戲進庫時若來源沒給就留空，等回填腳本補）。
+   *  注意：upsert by slug 會整列寫入，欄位未建時（migration 未跑）呼叫端
+   *  要先把這 11 個欄位拿掉（見 lib/catalog-sync.ts 4a 的守衛）。 */
+  players_local_min: number | null;
+  players_local_max: number | null;
+  players_system_min: number | null;
+  players_system_max: number | null;
+  players_online_min: number | null;
+  players_online_max: number | null;
+  has_chinese_trad: boolean | null;
+  has_chinese_simp: boolean | null;
+  languages: string[] | null;
+  players_lang_source: string | null;
+  is_multiplayer: boolean | null;
   is_manual: false;
 }
 
@@ -1455,6 +1642,25 @@ export interface CatalogSyncPlan {
   /** 已在庫、release_date 目前為 null 的遊戲，補上來源條目的發售日。
    *  只在為空時寫（寫庫時有 .is("release_date", null) 守衛，絕不覆蓋已有值）。 */
   releaseDateFills: { gameId: string; slug: string; release_date: string }[];
+  /** 已在庫、players_lang_source 目前為 null（尚未填過人數／語言）的遊戲，
+   *  補上來源條目的人數／語言（2026-12-04）。只在為空時寫（寫庫時有
+   *  .is("players_lang_source", null) 守衛，絕不覆蓋已有值；回填腳本寫過的
+   *  遊戲也不會被同步蓋掉）。 */
+  playersLangFills: {
+    gameId: string;
+    slug: string;
+    players_local_min: number | null;
+    players_local_max: number | null;
+    players_system_min: number | null;
+    players_system_max: number | null;
+    players_online_min: number | null;
+    players_online_max: number | null;
+    has_chinese_trad: boolean | null;
+    has_chinese_simp: boolean | null;
+    languages: string[] | null;
+    players_lang_source: string;
+    is_multiplayer: boolean | null;
+  }[];
   /** 需人工看一眼的項目（標題撞名、疑似 DLC 等）：不自動寫入、不擋同步。 */
   needsReview: { slug: string; title: string; reason: string }[];
   /** 衝突（同名不同編號等）：本次跳過、只記錄。 */
@@ -1673,6 +1879,7 @@ export function planCatalogSync(
     titleIdFills: [],
     coverFills: [],
     releaseDateFills: [],
+    playersLangFills: [],
     needsReview: [],
     conflicts: [],
     storefrontPrices: [],
@@ -1690,6 +1897,41 @@ export function planCatalogSync(
       coverFills: 0,
       skippedNonGame: 0,
     },
+  };
+
+  /** 新遊戲候選列的人數／語言：來源條目有資料且該列還沒帶資料時才填
+   *  （JP 候選列已帶 JP 資料時，後到的 EU 條目不覆蓋——JP 的語言分得開簡／繁，
+   *  比 EU 的 "chinese" 好）。 */
+  const fillNewRowPlayersLang = (row: NewGameRow, e: CatalogListEntry) => {
+    if (row.players_lang_source != null) return;
+    const pl = playersLangFromEntry(e);
+    if (!pl) return;
+    row.players_local_min = pl.players_local_min;
+    row.players_local_max = pl.players_local_max;
+    row.players_system_min = pl.players_system_min;
+    row.players_system_max = pl.players_system_max;
+    row.players_online_min = pl.players_online_min;
+    row.players_online_max = pl.players_online_max;
+    row.has_chinese_trad = pl.has_chinese_trad;
+    row.has_chinese_simp = pl.has_chinese_simp;
+    row.languages = pl.languages;
+    row.players_lang_source = pl.players_lang_source;
+    row.is_multiplayer = pl.is_multiplayer;
+  };
+  /** 已在庫遊戲的人數／語言回填：該遊戲 players_lang_source 為 null
+   *  （尚未填過）且條目有資料時，才列入 playersLangFills；寫庫時另有
+   *  .is("players_lang_source", null) 守衛（回填腳本先寫過的不會被蓋掉）。 */
+  const maybeFillExistingPlayersLang = (
+    g: ExistingGameLite,
+    e: CatalogListEntry
+  ) => {
+    if (g.players_lang_source != null) return;
+    const pl = playersLangFromEntry(e);
+    if (!pl) return;
+    // 同一遊戲在同一輪可能被多個條目命中（JP＋EU）：先列入的勝出，
+    // 後到的跳過（JP 先跑，語言分得開，優先）。
+    if (plan.playersLangFills.some((f) => f.gameId === g.id)) return;
+    plan.playersLangFills.push({ gameId: g.id, slug: g.slug, ...pl });
   };
 
   // JP 新遊戲候選：key = JP title_id（寫庫後要把 TW/HK 編號掛上去）。
@@ -1798,6 +2040,7 @@ export function planCatalogSync(
     const existing = byTitleId.get(e.titleId);
     if (existing) {
       plan.stats.matchedByTitleId++;
+      maybeFillExistingPlayersLang(existing, e);
       if (
         (!existing.cover_url ||
           existing.cover_url === "/covers/placeholder.svg") &&
@@ -1845,6 +2088,7 @@ export function planCatalogSync(
       }
       if (!g.title_id) {
         plan.titleIdFills.push({ gameId: g.id, slug: g.slug, title_id: e.titleId });
+        maybeFillExistingPlayersLang(g, e);
         if (
           (!g.cover_url || g.cover_url === "/covers/placeholder.svg") &&
           e.coverUrl
@@ -1898,6 +2142,7 @@ export function planCatalogSync(
     const base = slugify(latin) ?? `game-${e.titleId}`;
     const slug = uniqueSlug(base, e.titleId, takenSlugs);
     takenSlugs.add(slug);
+    const pl = playersLangFromEntry(e);
     const row: NewGameRow = {
       slug,
       title_zh: e.title,
@@ -1911,6 +2156,17 @@ export function planCatalogSync(
       youtube_id: null,
       title_id: e.titleId,
       release_date: e.salesDate ?? null,
+      players_local_min: pl?.players_local_min ?? null,
+      players_local_max: pl?.players_local_max ?? null,
+      players_system_min: pl?.players_system_min ?? null,
+      players_system_max: pl?.players_system_max ?? null,
+      players_online_min: pl?.players_online_min ?? null,
+      players_online_max: pl?.players_online_max ?? null,
+      has_chinese_trad: pl?.has_chinese_trad ?? null,
+      has_chinese_simp: pl?.has_chinese_simp ?? null,
+      languages: pl?.languages ?? null,
+      players_lang_source: pl?.players_lang_source ?? null,
+      is_multiplayer: pl?.is_multiplayer ?? null,
       is_manual: false,
     };
     plan.newGames.push(row);
@@ -1954,6 +2210,7 @@ export function planCatalogSync(
     if (existingGameId) {
       plan.stats.matchedByRegionId++;
       const g = gameById.get(existingGameId);
+      if (g) maybeFillExistingPlayersLang(g, e);
       if (g && !g.release_date && e.salesDate) {
         plan.releaseDateFills.push({
           gameId: g.id,
@@ -1983,6 +2240,7 @@ export function planCatalogSync(
       if (match.excludedPlaceholders > 0) {
         plan.stats.matchedByTitlePlaceholderResolved++;
       }
+      maybeFillExistingPlayersLang(match.game, e);
       plan.regionIdUpserts.push({
         gameId: match.game.id,
         gameSlug: match.game.slug,
@@ -2017,6 +2275,7 @@ export function planCatalogSync(
       const cand = match.candidate;
       cand.title_zh = e.title;
       if (!cand.release_date && e.salesDate) cand.release_date = e.salesDate;
+      fillNewRowPlayersLang(cand, e);
       if (
         (!cand.cover_url || cand.cover_url === "/covers/placeholder.svg") &&
         e.coverUrl
@@ -2074,6 +2333,7 @@ export function planCatalogSync(
     const base = slugify(latin) ?? `tw-${e.titleId}`;
     const slug = uniqueSlug(base, e.titleId, takenSlugs);
     takenSlugs.add(slug);
+    const pl = playersLangFromEntry(e);
     const row: NewGameRow = {
       slug,
       title_zh: e.title,
@@ -2087,6 +2347,17 @@ export function planCatalogSync(
       youtube_id: null,
       title_id: null,
       release_date: e.salesDate ?? null,
+      players_local_min: pl?.players_local_min ?? null,
+      players_local_max: pl?.players_local_max ?? null,
+      players_system_min: pl?.players_system_min ?? null,
+      players_system_max: pl?.players_system_max ?? null,
+      players_online_min: pl?.players_online_min ?? null,
+      players_online_max: pl?.players_online_max ?? null,
+      has_chinese_trad: pl?.has_chinese_trad ?? null,
+      has_chinese_simp: pl?.has_chinese_simp ?? null,
+      languages: pl?.languages ?? null,
+      players_lang_source: pl?.players_lang_source ?? null,
+      is_multiplayer: pl?.is_multiplayer ?? null,
       is_manual: false,
     };
     plan.newGames.push(row);

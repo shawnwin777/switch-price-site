@@ -10,6 +10,23 @@ export interface Game {
    *  20261204_add_title_ja_to_games.sql）：詳情頁副標題顯示。
    *  title_zh＝中文大標題、title_ja＝日文副標題、title_en＝英文小標題。 */
   title_ja?: string | null;
+  /** 人數／語言（2026-12-04 migration，見 players-language-migration-draft-20261204.sql）：
+   *  人數三段 smallint（未知＝NULL，不要猜 1）——players_local_*＝單機、
+   *  players_system_*＝鄰近主機通訊、players_online_*＝線上；
+   *  has_chinese_trad／simp＝是否支援繁／簡體中文；
+   *  languages＝完整支援語言清單；players_lang_source＝資料來源
+   *  （jp-search／eu-solr）；is_multiplayer＝是否多人（任一 max>1）。 */
+  players_local_min?: number | null;
+  players_local_max?: number | null;
+  players_system_min?: number | null;
+  players_system_max?: number | null;
+  players_online_min?: number | null;
+  players_online_max?: number | null;
+  has_chinese_trad?: boolean | null;
+  has_chinese_simp?: boolean | null;
+  languages?: string[] | null;
+  players_lang_source?: string | null;
+  is_multiplayer?: boolean | null;
   genre: string | null;
   publisher: string | null;
   platform: string | null; // "Switch" | "Switch 2"

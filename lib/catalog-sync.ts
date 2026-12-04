@@ -282,6 +282,9 @@ export interface CatalogSyncSummary {
   cover_filled: number;
   /** 本次補上的上市日期筆數（只補 release_date 為空的遊戲）。 */
   release_date_filled: number;
+  /** 本次補上的人數／語言筆數（只補 players_lang_source 為空的遊戲；
+   *  2026-12-04）。 */
+  players_lang_filled: number;
   region_ids_upserted: number;
   /** 外國匯入是否啟用（prices.verified 欄位存在才 true；false 時 NA／EU
    *  條目本次跳過、NA／EU 游標不推進，等 migration 跑完自動恢復）。 */
@@ -507,12 +510,15 @@ export async function runCatalogSync(
   // release_date 欄位還沒建（migration 未跑）時不讀它，否則整輪同步
   // 會報錯；探測到欄位存在才讀取、才寫入上市日（見下方 4a/4b）。
   // price_countries 同理：有欄位才讀（供 §4e-2 全量重算比對用）。
+  // players_lang_source 同理：有欄位才讀（供人數／語言回填判斷用）。
   const hasReleaseDateColumn = await probeGamesColumn(admin, "release_date");
   const hasPriceCountriesColumn = await probeGamesColumn(admin, "price_countries");
+  const hasPlayersLangColumn = await probeGamesColumn(admin, "players_lang_source");
   const gameColumns =
     "id, slug, title_id, title_zh, title_en, cover_url, historical_low_twd" +
     (hasReleaseDateColumn ? ", release_date" : "") +
-    (hasPriceCountriesColumn ? ", price_countries" : "");
+    (hasPriceCountriesColumn ? ", price_countries" : "") +
+    (hasPlayersLangColumn ? ", players_lang_source" : "");
   const existingGames = await listAllGamesPaginated(admin, gameColumns);
   const { rows: existingRegionIds, tableMissing } =
     await listAllRegionIdsPaginated(admin);
@@ -608,6 +614,7 @@ export async function runCatalogSync(
     title_id_filled: 0,
     cover_filled: 0,
     release_date_filled: 0,
+    players_lang_filled: 0,
     region_ids_upserted: 0,
     foreign_import_enabled: hasVerifiedColumn,
     price_countries_updated: 0,
@@ -659,6 +666,33 @@ export async function runCatalogSync(
       stage: "release_date",
       message:
         "release_date 欄位尚未建立（migration 未跑），本次新遊戲的上市日未寫入；請執行 supabase/migrations/20261118_add_release_date.sql",
+    });
+  }
+  // 人數／語言欄位還沒建時，先把新遊戲的人數／語言欄位拿掉再 upsert，
+  // 否則整批寫入會報錯；migration 跑完後下次同步自動寫入（2026-12-04）。
+  const PLAYERS_LANG_COLUMNS = [
+    "players_local_min",
+    "players_local_max",
+    "players_system_min",
+    "players_system_max",
+    "players_online_min",
+    "players_online_max",
+    "has_chinese_trad",
+    "has_chinese_simp",
+    "languages",
+    "players_lang_source",
+    "is_multiplayer",
+  ] as const;
+  if (!hasPlayersLangColumn && plan.newGames.length > 0) {
+    for (const g of plan.newGames) {
+      for (const c of PLAYERS_LANG_COLUMNS) {
+        delete (g as unknown as Record<string, unknown>)[c];
+      }
+    }
+    errors.push({
+      stage: "players_lang",
+      message:
+        "人數／語言欄位尚未建立（migration 未跑），本次新遊戲的人數／語言未寫入；請執行 players-language-migration-draft-20261204.sql",
     });
   }
   const slugToId = new Map<string, string>();
@@ -739,6 +773,35 @@ export async function runCatalogSync(
         errors.push({ stage: "release_date_fill", message: `${fill.slug}：${error.message}` });
       } else {
         summary.release_date_filled++;
+      }
+    }
+  }
+  // ---- 4b-3. 人數／語言回填（2026-12-04；只在 players_lang_source 為空時寫，
+  // 絕不覆蓋已有值——回填腳本先寫過的遊戲不會被同步蓋掉）。
+  // 欄位還沒建時上面已經記過一筆 errors，這裡直接跳過。
+  if (hasPlayersLangColumn) {
+    for (const fill of plan.playersLangFills) {
+      const { error } = await admin
+        .from("games")
+        .update({
+          players_local_min: fill.players_local_min,
+          players_local_max: fill.players_local_max,
+          players_system_min: fill.players_system_min,
+          players_system_max: fill.players_system_max,
+          players_online_min: fill.players_online_min,
+          players_online_max: fill.players_online_max,
+          has_chinese_trad: fill.has_chinese_trad,
+          has_chinese_simp: fill.has_chinese_simp,
+          languages: fill.languages,
+          players_lang_source: fill.players_lang_source,
+          is_multiplayer: fill.is_multiplayer,
+        })
+        .eq("id", fill.gameId)
+        .is("players_lang_source", null);
+      if (error) {
+        errors.push({ stage: "players_lang_fill", message: `${fill.slug}：${error.message}` });
+      } else {
+        summary.players_lang_filled++;
       }
     }
   }

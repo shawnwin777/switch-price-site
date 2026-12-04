@@ -18,6 +18,16 @@ import CountrySettings from "./CountrySettings";
 
 const BLOCKED_KEY = "spc-blocked-countries";
 
+/** 人數範圍顯示（2026-12-04）：min＝max 顯示「1 人」，否則「1–4 人」；
+ *  任一為空（未知）就不顯示。 */
+function playerRange(
+  min: number | null | undefined,
+  max: number | null | undefined
+): string | null {
+  if (min == null || max == null) return null;
+  return min === max ? `${min} 人` : `${min}–${max} 人`;
+}
+
 export default function GameDetailClient({
   game,
   initialComments,
@@ -137,6 +147,20 @@ export default function GameDetailClient({
   const onSale = isOnSale(game.prices);
   const saleEnd = saleEndOf(game.prices);
   const hiddenCount = game.prices.length - visiblePrices.length;
+
+  // 人數三段（2026-12-04）：有資料才顯示，未知就不顯示。
+  const playersLocal = playerRange(
+    game.players_local_min,
+    game.players_local_max
+  );
+  const playersSystem = playerRange(
+    game.players_system_min,
+    game.players_system_max
+  );
+  const playersOnline = playerRange(
+    game.players_online_min,
+    game.players_online_max
+  );
 
   // 比台版省多少：台版有價時才算；台版無價則不顯示。
   const savings =
@@ -363,6 +387,22 @@ export default function GameDetailClient({
             )}
             {game.has_demo != null && game.has_demo > 0 && (
               <span className="badge badge-gray">{demoLabel(game.has_demo)}</span>
+            )}
+            {/* 人數／語言（2026-12-04）：有資料才顯示，未知就不顯示。 */}
+            {playersLocal && (
+              <span className="badge badge-gray">單機 {playersLocal}</span>
+            )}
+            {playersSystem && (
+              <span className="badge badge-gray">鄰近主機 {playersSystem}</span>
+            )}
+            {playersOnline && (
+              <span className="badge badge-gray">線上 {playersOnline}</span>
+            )}
+            {game.has_chinese_trad && (
+              <span className="badge badge-gray">繁體中文</span>
+            )}
+            {game.has_chinese_simp && (
+              <span className="badge badge-gray">簡體中文</span>
             )}
             {game.is_manual && <span className="badge badge-gray">玩家手動新增</span>}
           </div>
