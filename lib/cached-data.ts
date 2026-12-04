@@ -314,7 +314,7 @@ export const getCachedConsoleFreeGames = unstable_cache(
       fetchedAt: data.fetchedAt,
     };
   },
-  ["console-free-games-v1"],
+  ["console-free-games-v2"],
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["console-free-games"] }
 );
 
@@ -323,7 +323,9 @@ export const getCachedConsoleFreeGames = unstable_cache(
  *  2026-12-02 新增：LINE 機器人查價也要回免費領取資訊，Epic 官方＋
  *  GamerPower 聚合（Steam／IndieGala／itch.io／GOG），每小時更新。
  *  0 款不拋錯（檔期外可能真的 0 款），只回空陣列；抓取失敗也回空陣列、
- *  不拖垮搜尋（跟 getCachedConsoleFreeGames 同一套做法）。 */
+ *  不拖垮搜尋（跟 getCachedConsoleFreeGames 同一套做法）。
+ *  2026-12-04 台灣領取規則（見 lib/free-games.ts）：TW 店面沒有的
+ *  Epic 品項不再收錄，key 從 v1 換成 v2，舊快取直接作廢。 */
 export const getCachedFreeGames = unstable_cache(
   async (): Promise<FreeGamesData> => {
     return fetchFreeGames().catch(() => ({
@@ -332,7 +334,7 @@ export const getCachedFreeGames = unstable_cache(
       fetchedAt: new Date().toISOString(),
     }));
   },
-  ["free-games-v1"],
+  ["free-games-v2"],
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["free-games"] }
 );
 

@@ -6,10 +6,16 @@ import type {
 import { isSaleEndingSoon, saleEndLabel } from "./format";
 
 /** 免費 PC 遊戲清單（/deals 免費遊戲分頁用），網站直接抓、完全自動化。
- *  來源：Epic 官方（US 店面，TW 店面會漏遊戲）＋ GamerPower 聚合
- *  （Steam、IndieGala、itch.io 等）。GOG 目前無進行中限時免費，
- *  GamerPower 也會收 GOG 的贈送，所以 GOG 經由 GamerPower 覆蓋；
- *  GOG 目錄直接掃描太貴（425 頁），目前不做。
+ *  來源：Epic 官方＋ GamerPower 聚合（Steam、IndieGala、itch.io 等）。
+ *  GOG 目前無進行中限時免費，GamerPower 也會收 GOG 的贈送，所以
+ *  GOG 經由 GamerPower 覆蓋；GOG 目錄直接掃描太貴（425 頁），目前不做。
+ *  台灣領取規則（2026-12-04 他說的）：台灣不能領的遊戲不要放上，
+ *  除非是序號領取。做法：Epic 同時抓 US 與 TW 店面，只留 TW 店面
+ *  有的遊戲，或 isCodeRedemptionOnly（序號兌換）的品項；US 獨有又
+ *  不是序號的直接丟掉（例如 Strange Antiquities，TW 店面沒有）。
+ *  實測 2026-12-04：US 12 筆、TW 11 筆，差的剛好就是這款。
+ *  TW 店面抓不到時退回不過濾（不讓整區壞掉）。GamerPower 那邊也擋：
+ *  標題跟被丟掉的 Epic 品項相同的也不收（避免同一款從 GamerPower 繞回來）。
  *  收錄範圍（2026-11-26 他說的）：PC 完整遊戲＋PC DLC＋主機遊戲／DLC。
  *  GamerPower 只留 status Active、type Game／Early Access／DLC，
  *  platforms 含 PC 或主機（PlayStation／Xbox／Nintendo Switch）；
@@ -21,8 +27,12 @@ import { isSaleEndingSoon, saleEndLabel } from "./format";
  *  抓取失敗時回空陣列（免費遊戲區顯示空狀態），不讓整個 /deals 頁面壞掉。
  *  呼叫端用 lib/cached-data.ts 的 unstable_cache 包一層（1 小時）。 */
 
-const EPIC_FREE_URL =
+/** Epic 同時抓 US 與 TW 店面（locale 都用 en-US）：US 是完整清單，
+ *  TW 是台灣能不能領的依據。兩邊 urlSlug 相同才算同一款。 */
+const EPIC_FREE_URL_US =
   "https://store-site-backend-static-ipv4.ak.epicgames.com/freeGamesPromotions?locale=en-US&country=US&allowCountries=US";
+const EPIC_FREE_URL_TW =
+  "https://store-site-backend-static-ipv4.ak.epicgames.com/freeGamesPromotions?locale=en-US&country=TW&allowCountries=TW";
 const GAMERPOWER_URL = "https://www.gamerpower.com/api/giveaways";
 
 const FETCH_TIMEOUT_MS = 15_000;
@@ -67,6 +77,8 @@ function normTitle(title: string): string {
 interface EpicElement {
   title?: string;
   urlSlug?: string;
+  /** 序號兌換限定（他說的例外：序號領取不受台灣店面限制）。 */
+  isCodeRedemptionOnly?: boolean;
   price?: { totalPrice?: { originalPrice?: number } };
   keyImages?: { type?: string; url?: string }[];
   promotions?: {
@@ -99,20 +111,52 @@ function epicSearchUrl(title: string): string {
   return `https://store.epicgames.com/en-US/browse?q=${encodeURIComponent(title)}&sortBy=relevance&sortDir=DESC&count=40`;
 }
 
-function parseEpic(data: unknown, nowMs: number): {
+/** TW 店面有的 urlSlug 清單（台灣能不能領的依據）。 */
+function epicSlugs(data: unknown): Set<string> {
+  const root = data as {
+    data?: { Catalog?: { searchStore?: { elements?: EpicElement[] } } };
+  } | null;
+  const elements = root?.data?.Catalog?.searchStore?.elements;
+  const out = new Set<string>();
+  if (Array.isArray(elements)) {
+    for (const el of elements) {
+      if (typeof el?.urlSlug === "string" && el.urlSlug) out.add(el.urlSlug);
+    }
+  }
+  return out;
+}
+
+function parseEpic(
+  data: unknown,
+  nowMs: number,
+  /** TW 店面的 urlSlug 清單；null 表示 TW 抓不到，退回不過濾。 */
+  twSlugs: Set<string> | null
+): {
   current: DealsCarouselItem[];
   upcoming: DealsCarouselItem[];
+  /** 被台灣過濾丟掉的品項標題（歸一化後；GamerPower 也要擋同一款）。 */
+  droppedTitles: Set<string>;
 } {
   const root = data as {
     data?: { Catalog?: { searchStore?: { elements?: EpicElement[] } } };
   } | null;
   const elements = root?.data?.Catalog?.searchStore?.elements;
-  if (!Array.isArray(elements)) return { current: [], upcoming: [] };
+  if (!Array.isArray(elements)) return { current: [], upcoming: [], droppedTitles: new Set() };
   const current: DealsCarouselItem[] = [];
   const upcoming: DealsCarouselItem[] = [];
+  const droppedTitles = new Set<string>();
   for (const el of elements) {
     if (typeof el?.title !== "string" || !el.title) continue;
     if (typeof el?.urlSlug !== "string" || !el.urlSlug) continue;
+    // 台灣領取規則：TW 店面沒有、又不是序號兌換的品項不要放上。
+    if (
+      twSlugs !== null &&
+      !twSlugs.has(el.urlSlug) &&
+      el.isCodeRedemptionOnly !== true
+    ) {
+      droppedTitles.add(normTitle(el.title));
+      continue;
+    }
     const image = epicImage(el);
     if (!image) continue;
     const offers =
@@ -175,7 +219,7 @@ function parseEpic(data: unknown, nowMs: number): {
   }
   current.sort((a, b) => a.sortKey - b.sortKey);
   upcoming.sort((a, b) => a.sortKey - b.sortKey);
-  return { current, upcoming };
+  return { current, upcoming, droppedTitles };
 }
 
 interface GamerPowerGiveaway {
@@ -306,22 +350,39 @@ export async function fetchFreeGames(): Promise<FreeGamesData> {
     upcoming: [],
     fetchedAt: new Date(nowMs).toISOString(),
   };
-  const [epicRes, gpRes] = await Promise.allSettled([
-    fetchJson(EPIC_FREE_URL),
+  const [epicUsRes, epicTwRes, gpRes] = await Promise.allSettled([
+    fetchJson(EPIC_FREE_URL_US),
+    fetchJson(EPIC_FREE_URL_TW),
     fetchJson(GAMERPOWER_URL),
   ]);
+  // TW 店面清單：抓不到時退回不過濾，不讓整區壞掉。
+  let twSlugs: Set<string> | null = null;
+  if (epicTwRes.status === "fulfilled") {
+    try {
+      twSlugs = epicSlugs(epicTwRes.value);
+    } catch (e) {
+      console.warn("[free-games] TW 清單解析失敗，Epic 不做台灣過濾：", e);
+    }
+  } else {
+    console.warn(
+      "[free-games] Epic TW API 失敗，Epic 不做台灣過濾：",
+      epicTwRes.reason
+    );
+  }
   let epicCurrent: DealsCarouselItem[] = [];
   let epicUpcoming: DealsCarouselItem[] = [];
-  if (epicRes.status === "fulfilled") {
+  let droppedTitles = new Set<string>();
+  if (epicUsRes.status === "fulfilled") {
     try {
-      const parsed = parseEpic(epicRes.value, nowMs);
+      const parsed = parseEpic(epicUsRes.value, nowMs, twSlugs);
       epicCurrent = parsed.current;
       epicUpcoming = parsed.upcoming;
+      droppedTitles = parsed.droppedTitles;
     } catch (e) {
       console.warn("[free-games] Epic 解析失敗：", e);
     }
   } else {
-    console.warn("[free-games] Epic API 失敗：", epicRes.reason);
+    console.warn("[free-games] Epic API 失敗：", epicUsRes.reason);
   }
   let gpItems: DealsCarouselItem[] = [];
   if (gpRes.status === "fulfilled") {
@@ -333,12 +394,15 @@ export async function fetchFreeGames(): Promise<FreeGamesData> {
   } else {
     console.warn("[free-games] GamerPower API 失敗：", gpRes.reason);
   }
-  // 去重：同一款同時在 Epic 與 GamerPower 出現時只留 Epic 官方那筆。
+  // 去重：同一款同時在 Epic 與 GamerPower 出現時只留 Epic 官方那筆；
+  // 被台灣過濾丟掉的 Epic 品項，GamerPower 那邊也不要（避免同一款繞回來）。
   const epicTitles = new Set(
     [...epicCurrent, ...epicUpcoming].map((it) => normTitle(it.title))
   );
   const dedupedGp = gpItems.filter(
-    (it) => !epicTitles.has(normTitle(it.title))
+    (it) =>
+      !epicTitles.has(normTitle(it.title)) &&
+      !droppedTitles.has(normTitle(it.title))
   );
   const current = [...epicCurrent, ...dedupedGp].sort(
     (a, b) => a.sortKey - b.sortKey
