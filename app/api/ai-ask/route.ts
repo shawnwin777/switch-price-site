@@ -14,12 +14,24 @@
 // 禮貌拒絕、不推薦色情遊戲，並把查到的價格與維基日期餵進去，讓回答
 // 自然帶出價格與上市日期。
 //
+// 成人內容登入門檻（2026-12-04，shawn 的決定）：這是站上唯一還沒
+// 門檻的搜尋面——system prompt 雖寫明不推薦色情，但 searchGames
+// 本身不過濾（/api/search 刻意不擋，LINE 機器人要用），所以查價
+// 結果裡可能帶出色情標題。做法：組裝 games[] 時用
+// lib/adult-auth.ts 的 getAdultState() 判斷，未登入或未勾選時把
+// 中英文標題命中色情關鍵字的項目整筆去掉（isPornTitle，跟全站
+// isPornGame 同一標準）；過濾要在餵給 Gemini 之前做，價格資料
+// 裡才不會出現色情遊戲的價格。回答文字本身不改（system prompt
+// 已擋色情推薦）。LINE 不走這支 API，不受影響。
+//
 // 金鑰：GEMINI_API_KEY 存在 Vercel 環境變數（Production），程式在
 // request 當下讀 process.env.GEMINI_API_KEY；沒設定時回 503 友善訊息，
 // 不會真的去打 Gemini。金鑰絕對不寫進程式碼。
 // ============================================================================
 import { NextResponse, type NextRequest } from "next/server";
 import { searchGames, type SearchResultItem } from "@/lib/search-games";
+import { getAdultState } from "@/lib/adult-auth";
+import { isPornTitle } from "@/lib/adult-filter";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -163,14 +175,24 @@ function formatPriceData(games: AiGamePrice[]): string {
     .join("\n");
 }
 
-/** 每個遊戲名查價後，取前幾筆整理成回答用的價格清單（去重：同名＋同平台只留一筆）。 */
+/** 每個遊戲名查價後，取前幾筆整理成回答用的價格清單（去重：同名＋同平台只留一筆）。
+ *  hideAdult=true（未登入或未勾選）時，中英文標題任一命中色情關鍵字的項目整筆去掉
+ *  （isPornTitle，跟全站 isPornGame 同一標準；searchGames 本身不過濾，因為
+ *  /api/search 要留給 LINE 機器人用）。 */
 function collectGamePrices(
-  perName: { name: string; items: SearchResultItem[] }[]
+  perName: { name: string; items: SearchResultItem[] }[],
+  hideAdult = false
 ): AiGamePrice[] {
   const seen = new Set<string>();
   const out: AiGamePrice[] = [];
   for (const { items } of perName) {
     for (const it of items) {
+      if (
+        hideAdult &&
+        (isPornTitle(it.title) || isPornTitle(it.title_en))
+      ) {
+        continue;
+      }
       const key = `${it.title}｜${it.platform_label}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -432,7 +454,11 @@ export async function POST(request: NextRequest) {
       if (r.status === "fulfilled") perName.push(r.value);
     }
   }
-  const games = collectGamePrices(perName);
+  // 成人內容登入門檻（2026-12-04）：未登入或未勾選時，games[] 不帶
+  // 色情標題；過濾要在餵給 Gemini 之前做，價格資料裡才不會出現
+  // 色情遊戲的價格。已登入＋已勾選時不過濾（showAdult=true）。
+  const { showAdult } = await getAdultState();
+  const games = collectGamePrices(perName, !showAdult);
 
   // 問上市／發售時間時，用維基百科查發行日期（失敗就當查無資料）。
   const wiki: WikiInfo[] =
