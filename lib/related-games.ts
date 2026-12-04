@@ -1,11 +1,14 @@
 // 詳情頁「相關內容」區的即時查詢（server-only 呼叫端用；不進快取）。
 //
-// 資料來源：game_relations 表（migration 20261124_add_game_relations.sql）。
+// 資料來源：game_relations 表（migration 20261124_add_game_relations.sql、
+// 20261205_game_relations_add_series.sql）。
 // 方向約定（與 migration／回填腳本／資料檔一致）：
 //   - dlc／language_pack／upgrade_pass／bundle：game_id＝子項、
 //     related_game_id＝本體。本體頁查 related_game_id＝當前遊戲；
 //     DLC 頁查 game_id＝當前遊戲，得到所屬本體（parent 組）。
 //   - edition：雙向各寫一列，兩邊都要查，排除自己。
+//   - series：單向只寫一列（game_id＝slug 較小者），兩邊都要查，
+//     對方一律進 series 組——同系列的不同遊戲，與 DLC／組合包分開。
 //
 // 容錯（重要）：表目前可能還不存在（shawn 還沒跑 migration）。
 // PostgREST 在表不存在時回 PGRST205（relation does not exist）。
@@ -29,6 +32,7 @@ export const EMPTY_RELATED_GROUPS: RelatedGameGroups = {
   upgrade_pass: [],
   bundle: [],
   edition: [],
+  series: [],
 };
 
 interface RelationRow {
@@ -43,8 +47,71 @@ function isRelationType(v: string): v is RelationType {
     v === "language_pack" ||
     v === "upgrade_pass" ||
     v === "bundle" ||
-    v === "edition"
+    v === "edition" ||
+    v === "series"
   );
+}
+
+// 同系列顯示去重 key：合併前同一款遊戲有多列（tw-／hk-／plain）時，
+// 各列都會被連進同一個系列群；用去版本後綴的標題去重，只留最便宜的一列。
+// （與 scripts/link-series-games.mjs 的 editionBase 同邏輯的精簡版，
+// 顯示層專用；資料層的配對已在產生時扣掉 editionBase 相同者。）
+const SERIES_EDITION_MARKERS: RegExp[] = [
+  /\s*nintendo\s+switch\s*2\s+edition\s*$/,
+  /\s*switch\s*2\s+edition\s*$/,
+  /\s*complete\s+edition\s*$/,
+  /\s*remastered\s*$/,
+  /\s*remaster\s*$/,
+  /\s*deluxe\s+edition\s*$/,
+  /\s*definitive\s+edition\s*$/,
+  /\s*ultimate\s+edition\s*$/,
+  /\s*game\s+of\s+the\s+year\s+edition\s*$/,
+  /\s*goty\s+edition\s*$/,
+  /\s*digital\s+deluxe\s+edition\s*$/,
+  /\s*collector\s*s\s+edition\s*$/,
+  /\s*special\s+edition\s*$/,
+  /\s*limited\s+edition\s*$/,
+  /\s*重製版\s*$/,
+  /\s*完全版\s*$/,
+  /\s*終極版\s*$/,
+  /\s*豪華版\s*$/,
+  /\s*決定版\s*$/,
+  /\s*典藏版\s*$/,
+  /\s*年度版\s*$/,
+  /\s*加強版\s*$/,
+  /\s*導演剪輯版\s*$/,
+  /\s*完全收藏版\s*$/,
+  /\s*hd\s*2d\s+remake\s*$/,
+  /\s*remake\s*$/,
+  /\s*完整體\s*$/,
+  /\s*完全體\s*$/,
+  /\s*for\s+nintendo\s+switch\s*2\s*/,
+  /\s*リマスター\s*$/,
+  /\s*おまとめセット\s*$/,
+];
+
+function seriesDisplayKey(titleZh: string, titleEn: string | null): string {
+  let b = (titleZh || titleEn || "")
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[®™©]/g, "")
+    .replace(/[《》「」『』<>\[\]\(\)（）:：\-–—―/\\|"'’‘`.,，、·・~!！?？。♡#＃*＊]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const pat of SERIES_EDITION_MARKERS) {
+      const nb = b.replace(pat, "").trim();
+      if (nb !== b && nb) {
+        b = nb;
+        changed = true;
+      }
+    }
+  }
+  // 末尾集數／卷數不剝（vol.1／vol.2 是不同遊戲，要分開顯示）；
+  // 但 NS2 版與原版視為同一款（上面已去 NS2 Edition 後綴）。
+  return b;
 }
 
 function sortItems(items: RelatedGameItem[]): RelatedGameItem[] {
@@ -108,12 +175,16 @@ export async function fetchRelatedGames(
     for (const r of rowsAsRelated) {
       if (!isRelationType(r.relation_type)) continue;
       if (r.relation_type === "edition") put("edition", r.game_id, "edition");
+      else if (r.relation_type === "series")
+        put("series", r.game_id, "series");
       else put(r.relation_type, r.game_id, r.relation_type);
     }
     for (const r of rowsAsGame) {
       if (!isRelationType(r.relation_type)) continue;
       if (r.relation_type === "edition")
         put("edition", r.related_game_id, "edition");
+      else if (r.relation_type === "series")
+        put("series", r.related_game_id, "series");
       else put("parent", r.related_game_id, r.relation_type);
     }
 
@@ -184,6 +255,7 @@ export async function fetchRelatedGames(
       upgrade_pass: [],
       bundle: [],
       edition: [],
+      series: [],
     };
     for (const [group, m] of grouped) {
       for (const [id, type] of m) {
@@ -208,6 +280,17 @@ export async function fetchRelatedGames(
     (Object.keys(result) as (keyof RelatedGameGroups)[]).forEach((k) => {
       result[k] = sortItems(result[k]);
     });
+    // 同系列去重：合併前同一款遊戲有多列（tw-／hk-／plain）時只留最便宜一列；
+    // 排序後取每組第一個（已按最低價排過），vol.1／vol.2 等不同集不受影響。
+    if (result.series.length > 1) {
+      const seenKeys = new Set<string>();
+      result.series = result.series.filter((item) => {
+        const k = seriesDisplayKey(item.title_zh, item.title_en);
+        if (seenKeys.has(k)) return false;
+        seenKeys.add(k);
+        return true;
+      });
+    }
     return result;
   } catch (e) {
     // 表不存在以外的任何意外（例如連線中斷）：同樣視為無相關內容。

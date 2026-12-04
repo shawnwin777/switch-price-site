@@ -1,12 +1,11 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { cookies } from "next/headers";
 import { getCachedHistoricalLowPage } from "@/lib/cached-data";
 import { cheapestPrice, isPriceOnSale, HISTORICAL_LOW_PAGE_SIZE } from "@/lib/data";
 import { COUNTRY_MAP } from "@/lib/countries";
 import { pageWindow } from "@/lib/pagination";
 import { formatTwd } from "@/lib/format";
-import { ADULT_COOKIE_NAME, isShowAdultCookieValue } from "@/lib/adult-filter";
+import { getAdultState } from "@/lib/adult-auth";
 import AdultToggle from "@/components/AdultToggle";
 import RankCover from "@/components/RankCover";
 import PaginationFab from "@/components/PaginationFab";
@@ -41,10 +40,9 @@ export default async function HistoricalLowPage({
     searchParams.country && COUNTRY_MAP[searchParams.country]
       ? searchParams.country
       : undefined;
-  // 成人 opt-in（2026-12-04）：cookie sgs_show_adult=1 才顯示色情遊戲，預設隱藏。
-  const showAdult = isShowAdultCookieValue(
-    cookies().get(ADULT_COOKIE_NAME)?.value
-  );
+  // 成人 opt-in（2026-12-04，登入才能看）：必須同時已登入＋已勾選
+  // 才顯示色情遊戲，預設隱藏（見 lib/adult-auth.ts）。
+  const { showAdult, isLoggedIn } = await getAdultState();
   const hideAdult = !showAdult;
   // 快取 getter 查詢失敗時拋錯（不快取錯誤結果）；接住後照樣顯示
   // 「資料準備中」，畫面不變，下次請求會重查（2026-11-23 改）。
@@ -82,7 +80,7 @@ export default async function HistoricalLowPage({
       </p>
       <NearLowCountryFilter country={country} basePath="/historical-low" />
       <div className="filter-row">
-        <AdultToggle showAdult={showAdult} />
+        <AdultToggle showAdult={showAdult} isLoggedIn={isLoggedIn} />
       </div>
       {result.error ? (
         <div className="empty">

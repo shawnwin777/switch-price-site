@@ -31,6 +31,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { cookies } from "next/headers";
 import { createPublicClient } from "@/lib/supabase-public";
+import { isLoggedIn } from "@/lib/adult-auth";
 import { resolveCoverUrl, PLACEHOLDER_COVER } from "@/lib/data";
 import {
   isPornTitle,
@@ -100,7 +101,7 @@ interface GachaOptions {
   discMin: number | null;
   low: boolean;
   exclude: Set<string>;
-  /** 預設 true＝不抽色情遊戲；使用者勾選「顯示色情遊戲（18+）」
+  /** 預設 true＝不抽色情遊戲；使用者勾選「顯示成人內容（需登入）」
    *  時為 false。 */
   hideAdult: boolean;
 }
@@ -497,7 +498,7 @@ async function sampleSwitch(
       const name = g.title_zh || g.title_en;
       if (!name) continue;
       // 色情遊戲不推薦（2026-12-04 shawn 決定；只擋色情，其他 18+ 照常）。
-      // 使用者勾選「顯示色情遊戲（18+）」時（opts.hideAdult=false）照常抽。
+      // 使用者勾選「顯示成人內容（需登入）」時（opts.hideAdult=false）照常抽。
       if (
         opts.hideAdult &&
         (isPornTitle(g.title_zh) || isPornTitle(g.title_en))
@@ -713,12 +714,15 @@ export async function GET(request: NextRequest) {
   }
 
   const low = params.get("low") === "1";
-  // 成人 opt-in（2026-12-04 全站擴充）：?adult=1 或 cookie sgs_show_adult=1
-  // 才抽色情遊戲；預設隱藏。扭蛋頁的勾選框用 ?adult=1 帶，cookie 是
-  // 跨頁的共用狀態（其他列表頁的勾選框也寫同一個 cookie）。
-  const showAdult =
+  // 成人 opt-in（2026-12-04 全站擴充＋登入才能看）：?adult=1 或
+  // cookie sgs_show_adult=1 才抽色情遊戲，而且必須同時已登入——
+  // 匿名訪客就算帶 ?adult=1 也抽不到。扭蛋頁的勾選框用 ?adult=1 帶，
+  // cookie 是跨頁的共用狀態（其他列表頁的勾選框也寫同一個 cookie）。
+  // 短路：兩個條件都沒有時不呼叫 getUser（省一次往返）。
+  const adultRequested =
     params.get("adult") === "1" ||
     isShowAdultCookieValue(cookies().get(ADULT_COOKIE_NAME)?.value);
+  const showAdult = adultRequested && (await isLoggedIn());
   const exclude = new Set(
     (params.get("exclude") ?? "")
       .split(",")

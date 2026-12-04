@@ -113,12 +113,13 @@ export function eshopUrl(countryCode: string): string {
   return COUNTRY_MAP[countryCode]?.eshop_url ?? "https://www.nintendo.com/";
 }
 
-/** 試玩類型標籤。has_demo 對照：0 無試玩、1 免費 Demo、2 免費試玩（好友通行證等免費試玩）、3 NSO 限時試玩。 */
+/** 試玩類型標籤。has_demo 對照：0 無試玩、1 免費 Demo、2 免費試玩（好友通行證等免費試玩）、3 NSO 限時試玩、4 NSO會員遊戲（NSO 經典遊戲庫：紅白機／超任／N64／GB／GBA／MD／GC／VB，2026-12-04）。 */
 export const DEMO_LABELS: Record<number, string> = {
   0: "無試玩",
   1: "免費 Demo",
   2: "免費試玩",
   3: "NSO 限時試玩",
+  4: "NSO會員遊戲",
 };
 
 export function demoLabel(hasDemo: number | null | undefined): string {

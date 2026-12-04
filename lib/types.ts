@@ -6,11 +6,15 @@ export interface Game {
   slug: string;
   title_zh: string;
   title_en: string | null;
+  /** 日文標題（2026-12-04 合併重複遊戲 v3 新增，見 migration
+   *  20261204_add_title_ja_to_games.sql）：詳情頁副標題顯示。
+   *  title_zh＝中文大標題、title_ja＝日文副標題、title_en＝英文小標題。 */
+  title_ja?: string | null;
   genre: string | null;
   publisher: string | null;
   platform: string | null; // "Switch" | "Switch 2"
   product_type: string | null; // "game" | "dlc" | "bundle" ...
-  has_demo: number | null; // 0 無試玩 / 1 免費 Demo / 2 免費試玩 / 3 NSO 限時試玩（見 FRONTEND_NOTES）
+  has_demo: number | null; // 0 無試玩 / 1 免費 Demo / 2 免費試玩 / 3 NSO 限時試玩 / 4 NSO會員遊戲（NSO 經典遊戲庫，見 FRONTEND_NOTES）
   cover_url: string | null;
   youtube_id: string | null;
   /** 詳情頁畫廊用截圖（IGDB t_screenshot_big，最多 6 張；NULL = 尚未回填
@@ -89,16 +93,20 @@ export interface RankingEntry {
   sale_end: string | null;
 }
 
-/** game_relations 關聯類型（見 migration 20261124_add_game_relations.sql）。
+/** game_relations 關聯類型（見 migration 20261124_add_game_relations.sql、
+ *  20261205_game_relations_add_series.sql）。
  *  方向約定：dlc／language_pack／upgrade_pass／bundle 皆為
  *  game_id＝子項（DLC／組合包）、related_game_id＝本體；
- *  edition 雙向各寫一列。 */
+ *  edition 雙向各寫一列；
+ *  series 單向只寫一列（game_id＝slug 較小者），查詢時兩邊都查——
+ *  同系列的不同遊戲（寶可夢劍／盾／朱／紫），與 DLC／組合包分開呈現。 */
 export type RelationType =
   | "dlc"
   | "language_pack"
   | "upgrade_pass"
   | "bundle"
-  | "edition";
+  | "edition"
+  | "series";
 
 /** 詳情頁「相關內容」區的一張卡片：相關遊戲＋最低價（台幣）。
  *  cheapest_twd 為 null＝尚無價格；0＝免費（顯示 NT$ 0）。 */
@@ -116,7 +124,9 @@ export interface RelatedGameItem {
 
 /** 詳情頁「相關內容」分組：parent＝當前遊戲所屬的本體
  *  （只在當前遊戲本身是 DLC／組合包時出現）；其餘四組是本體的
- *  子項；edition＝同名另一代主程式（雙向）。 */
+ *  子項；edition＝同名另一代主程式（雙向）；series＝同系列的
+ *  不同遊戲（寶可夢劍／盾／朱／紫、卡比各作、結城友奈 vol.1–8），
+ *  與 DLC／組合包分開呈現（shawn 2026-12-04 特別交代）。 */
 export interface RelatedGameGroups {
   parent: RelatedGameItem[];
   dlc: RelatedGameItem[];
@@ -124,6 +134,7 @@ export interface RelatedGameGroups {
   upgrade_pass: RelatedGameItem[];
   bundle: RelatedGameItem[];
   edition: RelatedGameItem[];
+  series: RelatedGameItem[];
 }
 
 export interface CollectedOnSale {

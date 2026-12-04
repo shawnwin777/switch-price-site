@@ -1,4 +1,4 @@
-import { cookies } from "next/headers";
+import { getAdultState } from "@/lib/adult-auth";
 import {
   getCachedConsoleFreeGames,
   getCachedGamePassNew,
@@ -12,11 +12,7 @@ import type { GamePassNewData } from "@/lib/gamepass";
 import type { PsDealsData } from "@/lib/ps-deals";
 import type { PsPlusNewData } from "@/lib/ps-plus";
 import type { XboxConsoleDealsData } from "@/lib/xbox-console-deals";
-import {
-  ADULT_COOKIE_NAME,
-  filterPornItems,
-  isShowAdultCookieValue,
-} from "@/lib/adult-filter";
+import { filterPornItems } from "@/lib/adult-filter";
 import AdultToggle from "@/components/AdultToggle";
 import ConsoleTabs from "@/components/ConsoleTabs";
 
@@ -110,22 +106,21 @@ export default async function ConsolePage({
   );
   // 單一來源抓失敗時（getter 拋錯、空結果不進快取）只讓該分頁顯示空狀態，
   // 不拖垮整頁；下次請求會重抓（2026-11-23 Xbox 三分頁 18:14 中毒的教訓）。
-  const [xboxConsole, ps, gamepassConsole, psplus, consoleFree] =
+  const [xboxConsole, ps, gamepassConsole, psplus, consoleFree, { showAdult, isLoggedIn }] =
     await Promise.all([
       getCachedXboxConsoleDeals().catch(() => EMPTY_XBOX_CONSOLE),
       getCachedPsDeals().catch(() => EMPTY_PS),
       getCachedGamePassNew("console").catch(() => EMPTY_GAMEPASS),
       getCachedPsPlusNew().catch(() => EMPTY_PS_PLUS),
       getCachedConsoleFreeGames().catch(() => EMPTY_CONSOLE_FREE),
+      getAdultState(),
     ]);
-  // 成人 opt-in（2026-12-04）：cookie sgs_show_adult=1 才顯示色情遊戲，
-  // 預設隱藏。快取裡的原始清單不動（各頁共用），在頁面層過濾後再餵給
+  // 成人 opt-in（2026-12-04，登入才能看）：必須同時已登入＋已勾選
+  // 才顯示色情遊戲，預設隱藏（見 lib/adult-auth.ts）。
+  // 快取裡的原始清單不動（各頁共用），在頁面層過濾後再餵給
   // 分頁元件——分頁數量由陣列長度算，過濾後自動正確。
   // 注意：totalCount 是來源 API 回報的原始總數，無法精確扣掉色情遊戲，
   // 附註文案維持原口徑。
-  const showAdult = isShowAdultCookieValue(
-    cookies().get(ADULT_COOKIE_NAME)?.value
-  );
   const hideAdult = !showAdult;
   const xboxConsoleItems = filterPornItems(xboxConsole.items, hideAdult);
   const psItems = filterPornItems(ps.items, hideAdult);
@@ -152,7 +147,7 @@ export default async function ConsolePage({
           : "尚無資料"}
       </p>
       <div className="filter-row">
-        <AdultToggle showAdult={showAdult} />
+        <AdultToggle showAdult={showAdult} isLoggedIn={isLoggedIn} />
       </div>
       {/* 中-5：Xbox 家機文案附註——分頁標題「折扣最大的 N 款 · 台灣區共
           M 款特價」看起來矛盾，是因為兩個數字口徑不同：N 是去重後的有效

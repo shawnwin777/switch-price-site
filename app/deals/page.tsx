@@ -1,4 +1,4 @@
-import { cookies } from "next/headers";
+import { getAdultState } from "@/lib/adult-auth";
 import {
   getCachedDealsPage,
   getCachedGamePassNew,
@@ -8,11 +8,7 @@ import type { DealsPageData } from "@/lib/deals-carousel";
 import { formatTaipei } from "@/lib/format";
 import type { GamePassNewData } from "@/lib/gamepass";
 import type { XboxPcDealsData } from "@/lib/xbox-deals";
-import {
-  ADULT_COOKIE_NAME,
-  filterPornItems,
-  isShowAdultCookieValue,
-} from "@/lib/adult-filter";
+import { filterPornItems } from "@/lib/adult-filter";
 import AdultToggle from "@/components/AdultToggle";
 import DealsTabs from "@/components/DealsTabs";
 import BackButton from "@/components/BackButton";
@@ -118,19 +114,19 @@ export default async function DealsPage({
   );
   // 單一來源抓失敗時（getter 拋錯、空結果不進快取）只讓該分頁顯示空狀態，
   // 不拖垮整頁；下次請求會重抓（2026-11-23 Xbox 三分頁 18:14 中毒的教訓）。
-  const [deals, xbox, gamepassPc] = await Promise.all([
-    getCachedDealsPage().catch(() => EMPTY_DEALS),
-    getCachedXboxPcDeals().catch(() => EMPTY_XBOX_PC),
-    getCachedGamePassNew("pc").catch(() => EMPTY_GAMEPASS),
-  ]);
-  // 成人 opt-in（2026-12-04）：cookie sgs_show_adult=1 才顯示色情遊戲，
-  // 預設隱藏。快取裡的原始清單不動（各頁共用），在頁面層過濾後再餵給
+  const [deals, xbox, gamepassPc, { showAdult, isLoggedIn }] =
+    await Promise.all([
+      getCachedDealsPage().catch(() => EMPTY_DEALS),
+      getCachedXboxPcDeals().catch(() => EMPTY_XBOX_PC),
+      getCachedGamePassNew("pc").catch(() => EMPTY_GAMEPASS),
+      getAdultState(),
+    ]);
+  // 成人 opt-in（2026-12-04，登入才能看）：必須同時已登入＋已勾選
+  // 才顯示色情遊戲，預設隱藏（見 lib/adult-auth.ts）。
+  // 快取裡的原始清單不動（各頁共用），在頁面層過濾後再餵給
   // 分頁元件——分頁數量由陣列長度算，過濾後自動正確。
   // 注意：steamTotalCount／xboxTotalCount 等是來源 API 回報的原始總數，
   // 無法精確扣掉色情遊戲（要掃完整清單才知道），附註文案維持原口徑。
-  const showAdult = isShowAdultCookieValue(
-    cookies().get(ADULT_COOKIE_NAME)?.value
-  );
   const hideAdult = !showAdult;
   const freeGames = filterPornItems(deals.freeGames, hideAdult);
   const freeGamesUpcoming = filterPornItems(deals.freeGamesUpcoming, hideAdult);
@@ -160,7 +156,7 @@ export default async function DealsPage({
         {deals.fetchedAt ? formatTaipei(deals.fetchedAt) : "尚無資料"}
       </p>
       <div className="filter-row">
-        <AdultToggle showAdult={showAdult} />
+        <AdultToggle showAdult={showAdult} isLoggedIn={isLoggedIn} />
       </div>
       {/* 高-1：Steam 顯示的是 specials 備援（只有 10 款精選）時，在 STEAM
           分頁上方顯示「資料暫時不完整」提示（STEAM 是預設分頁，進頁就看得到；

@@ -42,10 +42,12 @@ export default async function GameDetailPage({
   ]);
   const userId = user?.id ?? null;
   if (!game0) notFound();
-  // 成人 opt-in（2026-12-04）：相關內容預設不列色情遊戲，勾選
-  // 「顯示色情遊戲（18+）」才列。詳情頁本身不擋（使用者自己點進來的）。
-  const hideAdult = !isShowAdultCookieValue(
-    cookies().get(ADULT_COOKIE_NAME)?.value
+  // 成人 opt-in（2026-12-04，登入才能看）：相關內容預設不列色情遊戲，
+  // 必須同時已登入＋已勾選「顯示成人內容（需登入）」才列。詳情頁本身
+  // 不擋（使用者自己點進來的）。
+  const hideAdult = !(
+    user &&
+    isShowAdultCookieValue(cookies().get(ADULT_COOKIE_NAME)?.value)
   );
   // 公開資料走快取；個人狀態（收藏／購買）即時補上。
   // overlay 與留言沒有依賴關係，平行跑；留言仍每次即時查（不進快取），

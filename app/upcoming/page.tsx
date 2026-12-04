@@ -1,11 +1,10 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { cookies } from "next/headers";
 import { getCachedUpcomingPage } from "@/lib/cached-data";
 import { cheapestPrice, UPCOMING_PAGE_SIZE } from "@/lib/data";
 import { pageWindow } from "@/lib/pagination";
 import { formatTwd } from "@/lib/format";
-import { ADULT_COOKIE_NAME, isShowAdultCookieValue } from "@/lib/adult-filter";
+import { getAdultState } from "@/lib/adult-auth";
 import AdultToggle from "@/components/AdultToggle";
 import RankCover from "@/components/RankCover";
 import PaginationFab from "@/components/PaginationFab";
@@ -27,10 +26,9 @@ export default async function UpcomingPage({
   searchParams: { page?: string };
 }) {
   const page = Math.max(1, parseInt(searchParams.page ?? "1", 10) || 1);
-  // 成人 opt-in（2026-12-04）：cookie sgs_show_adult=1 才顯示色情遊戲，預設隱藏。
-  const showAdult = isShowAdultCookieValue(
-    cookies().get(ADULT_COOKIE_NAME)?.value
-  );
+  // 成人 opt-in（2026-12-04，登入才能看）：必須同時已登入＋已勾選
+  // 才顯示色情遊戲，預設隱藏（見 lib/adult-auth.ts）。
+  const { showAdult, isLoggedIn } = await getAdultState();
   const hideAdult = !showAdult;
   // 快取 getter 查詢失敗（unavailable）時拋錯（不快取「資料補充中」
   // 的空結果）；接住後照樣顯示「資料補充中」，畫面不變，下次請求會
@@ -65,7 +63,7 @@ export default async function UpcomingPage({
         每小時更新一次。
       </p>
       <div className="filter-row">
-        <AdultToggle showAdult={showAdult} />
+        <AdultToggle showAdult={showAdult} isLoggedIn={isLoggedIn} />
       </div>
       {result.unavailable || !result.hasAnyReleaseDate ? (
         <div className="empty">

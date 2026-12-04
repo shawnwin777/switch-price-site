@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { formatTwd, saleEndLabel } from "@/lib/format";
 import { PLACEHOLDER_COVER } from "@/lib/data";
-import { ADULT_COOKIE_NAME } from "@/lib/adult-filter";
+import { ADULT_COOKIE_NAME, ADULT_TOGGLE_LABEL } from "@/lib/adult-filter";
 import type { GachaGame } from "@/app/api/gacha/route";
 
 type PlatformValue = "all" | "switch" | "switch2" | "steam" | "ps" | "xbox" | "free";
@@ -92,14 +92,22 @@ function platformBadgeClass(platform: string): string {
   return "badge-platform";
 }
 
-export default function GachaClient({ showAdult }: { showAdult: boolean }) {
+export default function GachaClient({
+  showAdult,
+  isLoggedIn,
+}: {
+  showAdult: boolean;
+  isLoggedIn: boolean;
+}) {
   const [platform, setPlatform] = useState<PlatformValue>("all");
   const [count, setCount] = useState<1 | 3>(1);
   const [min, setMin] = useState("");
   const [max, setMax] = useState("");
   const [disc, setDisc] = useState("");
-  // 成人 opt-in（2026-12-04）：勾選「顯示色情遊戲（18+）」才抽色情遊戲，
-  // 預設不抽。狀態寫進 cookie（跟其他列表頁共用），抽獎時用 ?adult=1 帶給 API。
+  // 成人 opt-in（2026-12-04，登入才能看）：必須同時已登入＋已勾選
+  // 才抽色情遊戲，預設不抽。未登入時不顯示勾選框（改顯示登入提示），
+  // 抽獎也不帶 adult 參數。狀態寫進 cookie（跟其他列表頁共用），
+  // 抽獎時用 ?adult=1 帶給 API（API 端也會再驗登入，見 route.ts）。
   const [adult, setAdult] = useState(showAdult);
   const [games, setGames] = useState<GachaGame[]>([]);
   const [message, setMessage] = useState<string | null>(null);
@@ -137,7 +145,7 @@ export default function GachaClient({ showAdult }: { showAdult: boolean }) {
       const params = new URLSearchParams();
       params.set("platform", platform);
       params.set("count", String(n));
-      if (adult) params.set("adult", "1");
+      if (adult && isLoggedIn) params.set("adult", "1");
       const minTrim = min.trim();
       const maxTrim = max.trim();
       const discTrim = disc.trim();
@@ -180,10 +188,11 @@ export default function GachaClient({ showAdult }: { showAdult: boolean }) {
         setDrawn(true);
       }
     },
-    [platform, min, max, disc, budgetEnabled, discEnabled, adult]
+    [platform, min, max, disc, budgetEnabled, discEnabled, adult, isLoggedIn]
   );
 
   const changeAdult = (next: boolean) => {
+    if (!isLoggedIn) return;
     setAdult(next);
     // 寫進 cookie：其他列表頁的勾選框共用同一個狀態。
     if (next) {
@@ -305,14 +314,18 @@ export default function GachaClient({ showAdult }: { showAdult: boolean }) {
       </div>
 
       <div className="filter-row" style={{ marginTop: 8 }}>
-        <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 14 }}>
-          <input
-            type="checkbox"
-            checked={adult}
-            onChange={(e) => changeAdult(e.target.checked)}
-          />
-          顯示成人內容（18+）
-        </label>
+        {isLoggedIn ? (
+          <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 14 }}>
+            <input
+              type="checkbox"
+              checked={adult}
+              onChange={(e) => changeAdult(e.target.checked)}
+            />
+            {ADULT_TOGGLE_LABEL}
+          </label>
+        ) : (
+          <a href="/login">登入後可顯示成人內容</a>
+        )}
       </div>
 
       <div style={{ display: "flex", gap: 10, marginTop: 16, flexWrap: "wrap" }}>

@@ -375,6 +375,7 @@ export default function HomeClient({
               { v: "1", label: "免費 Demo" },
               { v: "2", label: "免費試玩" },
               { v: "3", label: "NSO 限時試玩" },
+              { v: "4", label: "NSO會員遊戲" },
             ].map((d) => (
               <button
                 key={d.v}
@@ -435,7 +436,7 @@ export default function HomeClient({
             />
             排除已購買{userId ? "" : "（需登入）"}
           </label>
-          <AdultToggle showAdult={showAdult} />
+          <AdultToggle showAdult={showAdult} isLoggedIn={loggedInUserId != null} />
           <span className="muted">
             共 {total} 款
             {totalPages > 0 && ` · 第 ${page} / ${totalPages} 頁`}

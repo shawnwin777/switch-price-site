@@ -560,7 +560,9 @@ export const getCachedProductTypes = unstable_cache(
  *  都在，卡片全空，重新整理也沒用——取遊戲清單那步查詢逾時
  *  （fetchWithTimeout 8 秒）被 fetchGamesByIdsPublic 吃掉回 []，
  *  error 卻是 null，殘缺結果被快取 1 小時；第 2 頁是另一筆快取，
- *  所以正常。key 換 v4 丟掉已中毒的第 1 頁快取，立刻重算。 */
+ *  所以正常。key 換 v4 丟掉已中毒的第 1 頁快取，立刻重算。
+ *  2026-12-04：成人 regex 大幅擴充（同 historical-low），舊快取頁
+ *  含色情遊戲的問題一樣存在——key 換 v5，讓過濾改動立即生效。 */
 export const getCachedNearLowPage = unstable_cache(
   async (
     page: number,
@@ -590,7 +592,7 @@ export const getCachedNearLowPage = unstable_cache(
     }
     return result;
   },
-  ["near-low-page-v4"],
+  ["near-low-page-v5"],
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["near-low"] }
 );
 
@@ -627,7 +629,11 @@ export const getCachedUpcomingPage = unstable_cache(
  *  2026-12-01：跟 /near-low 同一套結構（416 越界回空頁＋
  *  fetchGamesByIdsPublic 吃掉逾時回 []），總數 > 0、範圍內頁碼卻
  *  0 款的殘缺結果一樣要拋錯、不快取，否則同樣會卡住 1 小時。
- *  key 換 v3，防禦性跟 near-low 同步。 */
+ *  key 換 v3，防禦性跟 near-low 同步。
+ *  2026-12-04：成人 regex 大幅擴充（系列名＋16+ 通用詞＋掃描合併）
+ *  且歷史低價排除 demo／一直免費遊戲，舊快取頁（舊 regex、含色情
+ *  與 demo）會在同一 key 下繼續被 serve 直到過期——key 換 v4，
+ *  讓過濾改動立即生效。之後 regex 再改也要同步 bump key。 */
 export const getCachedHistoricalLowPage = unstable_cache(
   async (
     page: number,
@@ -654,7 +660,7 @@ export const getCachedHistoricalLowPage = unstable_cache(
     }
     return result;
   },
-  ["historical-low-page-v3"],
+  ["historical-low-page-v4"],
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["historical-low"] }
 );
 

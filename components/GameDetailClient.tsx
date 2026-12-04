@@ -338,7 +338,16 @@ export default function GameDetailClient({
         </div>
         <div className="detail-info">
           <h1>{game.title_zh}</h1>
-          {game.title_en && <p className="muted">{game.title_en}</p>}
+          {/* 三種語言標題（2026-12-04 合併 v3）：大標題中文、副標題日文、
+           * 小標題英文；缺的語言跳過，與大標題相同的也不重複顯示。 */}
+          {game.title_ja && game.title_ja !== game.title_zh && (
+            <p className="muted">{game.title_ja}</p>
+          )}
+          {game.title_en &&
+            game.title_en !== game.title_zh &&
+            game.title_en !== game.title_ja && (
+              <p className="muted">{game.title_en}</p>
+            )}
           {(game.product_type === "dlc" || game.product_type === "bundle" || game.name_source === "titledb") && (
             <p className="muted">名稱來源：TitleDB 候選名（非官方譯名）</p>
           )}

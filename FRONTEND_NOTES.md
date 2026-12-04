@@ -117,8 +117,11 @@ npm start                    # 跑 production build
 2. `comments` 表欄位：前端讀 `id / game_id / user_id / body / created_at`，
    作者名優先讀 `author_name`，其次 `nickname`，都沒有就顯示「玩家」。
    若登入組的 `POST /api/comments` 回傳欄位不同，請對照 `CommentsSection.tsx` 調整。
-3. `has_demo` 對照：0 無試玩、1 免費 Demo、2 免費試玩（好友通行證等）、3 NSO 限時試玩
+3. `has_demo` 對照：0 無試玩、1 免費 Demo、2 免費試玩（好友通行證等）、3 NSO 限時試玩、4 NSO會員遊戲
    （種子檔只有 0／1／2）。2 已確認為「免費試玩」（唯一一款是雙人成行，好友通行證免費試玩）。
+   4 是 NSO 經典遊戲庫（紅白機／超任／N64／GB／GBA／MD／GC／VB 共 8 個系統的 app，2026-12-04
+   以 SQL 把 26 列的 has_demo 設為 4，見 supabase/migrations/20261204_mark_nso_member_games.sql；
+   未來新增 NSO app 時要再跑一次。注意：has_demo=4 的列是免費 app，本來就不進歷史低價／接近歷史低價。
 4. 「新增遊戲」已於 2026-11-23 刪除：/add 頁面不存在（404），不再有瀏覽器端
    insert `games`／`prices` 的路徑。
 5. 35 國清單（`lib/countries.ts`）含 SG / MY / TH 三國，種子檔 32 國價格沒有它們；

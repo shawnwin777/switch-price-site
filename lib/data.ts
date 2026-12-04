@@ -5,7 +5,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { PostgrestFilterBuilder } from "@supabase/postgrest-js";
 import { taipeiDateKey } from "./format";
-import { PORN_PG_PATTERN, isPornGame, isPornTitle } from "./adult-filter";
+import { DEMO_PG_PATTERN, isDemoTitle, isPornGame, isPornTitle } from "./adult-filter";
 import type {
   CollectedOnSale,
   CommentItem,
@@ -187,7 +187,7 @@ export interface GamesPageFilters {
   onlyMine?: boolean;
   /** 排除已購買：登入時預設排除（undefined = 預設排除）；false = 顯示已購買。 */
   excludePurchased?: boolean;
-  /** 隱藏色情遊戲（預設 true＝隱藏；使用者勾選「顯示色情遊戲（18+）」
+  /** 隱藏色情遊戲（預設 true＝隱藏；使用者勾選「顯示成人內容（需登入）」
    *  時為 false）。標題關鍵字比對，見 lib/adult-filter.ts。 */
   hideAdult?: boolean;
   page?: number;
@@ -260,15 +260,17 @@ function buildFilteredGamesQuery(
 
   // 未具名遊戲不上首頁／搜尋（單一過濾點：快取版與即時版都走這裡）。
   if (filterUnnamed) query.eq("is_unnamed", false);
-  // 預設隱藏色情遊戲（2026-12-04 shawn 的決定；勾選「顯示色情遊戲
-  // （18+）」才顯示）。PostgREST imatch（Postgres ~*，不分大小寫、
-  // 不需包 .*）。總數查詢也走這裡，所以總數不計被隱藏的色情遊戲。
-  // 注意：pattern 由 PORN_TITLE_RE.source 產生，與 JS 正則同一份。
+  // 預設隱藏色情遊戲（2026-12-04 shawn 的決定；勾選「顯示成人內容
+  // （需登入）」才顯示）。用 games.is_porn 生成欄位過濾（見
+  // lib/adult-filter.ts 與 migration
+  // 20261204_add_is_porn_generated_column.sql）：pattern 本身太長
+  // 不能塞進 PostgREST URL（2517 字元 → ~18.5KB URL，超過上限、
+  // 查詢直接失敗），放進資料庫後只下一個 eq。總數查詢也走這裡，
+  // 所以總數不計被隱藏的色情遊戲。
   // hideAdult 沒傳（undefined）也視為隱藏——安全預設，呼叫端要
   // 顯示必須明確傳 false。
   if (opts.hideAdult !== false) {
-    query.not("title_zh", "imatch", PORN_PG_PATTERN);
-    query.not("title_en", "imatch", PORN_PG_PATTERN);
+    query.eq("is_porn", false);
   }
   // 國家篩選：只顯示在該國家有價格的遊戲。注意：特價統計（has_sale、
   // min_sale_end）仍是全部國家的，不隨國家篩選改變。
@@ -1455,9 +1457,10 @@ async function fetchNearLowPageByView(
       .order("id", { ascending: true });
     if (filterUnnamed) q = q.eq("is_unnamed", false);
     if (country) q = q.eq("cheapest_country", country);
+    // 成人過濾用 games.is_porn 生成欄位（view 是 g.*，欄位自動在內；
+    // pattern 太長不能塞 PostgREST URL，見 lib/adult-filter.ts）。
     if (hideAdult) {
-      q = q.not("title_zh", "imatch", PORN_PG_PATTERN);
-      q = q.not("title_en", "imatch", PORN_PG_PATTERN);
+      q = q.eq("is_porn", false);
     }
     return q;
   };
@@ -1600,7 +1603,12 @@ export interface HistoricalLowPageResult {
 
 /** 主路徑：view 欄位 is_at_historical_low 直接篩選＋分頁（單一查詢）。
  *  欄位不存在時回傳 { error } 且 error 帶欄位名，呼叫端改走備援路徑。
- *  hideAdult=true（預設）時色情遊戲在 DB 層就排除，總數也跟著扣掉。 */
+ *  hideAdult=true（預設）時色情遊戲在 DB 層就排除，總數也跟著扣掉。
+ *  2026-12-04：demo＋一直免費的遊戲（原價就是 NT$0）不進歷史低價：
+ *  view 沒有原價欄位，用 cheapest_twd／max_discount_pct 組合判斷——
+ *  只留「現在最低價 > 0」或「曾經有折扣」的列；限時免費的付費遊戲
+ *  （cheapest=0 但 max_discount=100）是真的特價，保留。另加標題
+ *  帶 體驗版／demo 的 demo 列，無條件排除（與 hideAdult 無關）。 */
 async function fetchHistoricalLowPageByView(
   db: SupabaseClient,
   page: number,
@@ -1618,15 +1626,19 @@ async function fetchHistoricalLowPageByView(
       )
       .eq("is_at_historical_low", true)
       .or("product_type.eq.game,product_type.is.null")
+      .or("cheapest_twd.gt.0,max_discount_pct.gt.0")
       .order("max_discount_pct", { ascending: false, nullsFirst: false })
       .order("cheapest_twd", { ascending: true, nullsFirst: false })
       .order("id", { ascending: true });
     if (filterUnnamed) q = q.eq("is_unnamed", false);
     if (country) q = q.eq("cheapest_country", country);
+    // 成人過濾用 games.is_porn 生成欄位（view 是 g.*，欄位自動在內；
+    // pattern 太長不能塞 PostgREST URL，見 lib/adult-filter.ts）。
     if (hideAdult) {
-      q = q.not("title_zh", "imatch", PORN_PG_PATTERN);
-      q = q.not("title_en", "imatch", PORN_PG_PATTERN);
+      q = q.eq("is_porn", false);
     }
+    q = q.not("title_zh", "imatch", DEMO_PG_PATTERN);
+    q = q.not("title_en", "imatch", DEMO_PG_PATTERN);
     return q;
   };
   // 越界頁碼的 head count（PostgREST 416 時用）：回正確 total，
@@ -1817,10 +1829,17 @@ async function fetchHistoricalLowPageByFlag(
   // 最低價已經不等於歷史低價的剔掉（總數仍用旗標數，會略多，見上方說明）。
   // 只列遊戲本體：DLC／組合包不進這頁。
   // 色情遊戲也在這裡擋掉（備援路徑沒有標題欄位可先篩，顯示前比對標題）。
+  // 2026-12-04：demo＋一直免費的遊戲（原價就是 NT$0）也不進這頁——
+  // 候選的最低價是 0 且從未有折扣＝原價 0；限時免費的付費遊戲
+  // maxDiscount > 0，保留。另加標題帶 體驗版／demo 的 demo 列。
+  const candById = new Map(candidates.map((c) => [c.id, c]));
   const verified = games.filter((g) => {
     if (g.product_type != null && g.product_type !== "game") return false;
     if (hideAdult && (isPornTitle(g.title_zh) || isPornTitle(g.title_en)))
       return false;
+    const cand = candById.get(g.id);
+    if (cand && cand.cheapest === 0 && cand.maxDiscount === 0) return false;
+    if (isDemoTitle(g.title_zh) || isDemoTitle(g.title_en)) return false;
     const cheapest = cheapestPrice(g.prices);
     return (
       cheapest?.price_twd != null &&
@@ -2001,14 +2020,12 @@ export async function fetchUpcomingPagePublic(
     unavailable: true,
   };
   const today = taipeiDateKey();
+  // 成人過濾用 games.is_porn 生成欄位（pattern 太長不能塞
+  // PostgREST URL，見 lib/adult-filter.ts）。
   const adultFilter = (
     q: PostgrestFilterBuilder<any, any, any, any>
   ): PostgrestFilterBuilder<any, any, any, any> =>
-    hideAdult
-      ? q
-          .not("title_zh", "imatch", PORN_PG_PATTERN)
-          .not("title_en", "imatch", PORN_PG_PATTERN)
-      : q;
+    hideAdult ? q.eq("is_porn", false) : q;
   const { data, count, error } = await adultFilter(
     db
       .from("games")

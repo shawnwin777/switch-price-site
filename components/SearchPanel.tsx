@@ -116,9 +116,11 @@ function ResultLink({
 export default async function SearchPanel({
   q: rawQ,
   showAdult,
+  isLoggedIn,
 }: {
   q: string;
   showAdult: boolean;
+  isLoggedIn: boolean;
 }) {
   const q = rawQ.trim().slice(0, 100);
   const hideAdult = !showAdult;
@@ -186,7 +188,7 @@ export default async function SearchPanel({
       </form>
 
       <div className="filter-row" style={{ marginTop: 12 }}>
-        <AdultToggle showAdult={showAdult} />
+        <AdultToggle showAdult={showAdult} isLoggedIn={isLoggedIn} />
       </div>
 
       <p className="muted" style={{ fontSize: 13, lineHeight: 1.7 }}>

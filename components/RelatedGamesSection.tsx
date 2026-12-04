@@ -10,12 +10,16 @@ import type { RelatedGameGroups, RelatedGameItem } from "@/lib/types";
 // 有內容時預設展開，折疊按鈕用 useState 記住當頁狀態即可。
 const GROUP_ORDER: { key: keyof RelatedGameGroups; title: string }[] = [
   { key: "parent", title: "🎮 所屬本體" },
+  { key: "series", title: "📚 同系列" },
   { key: "dlc", title: "🧩 DLC" },
   { key: "language_pack", title: "🌐 語言包" },
   { key: "upgrade_pass", title: "⬆️ 升級通行證" },
   { key: "bundle", title: "📦 組合包" },
   { key: "edition", title: "🔄 一或二代主程式" },
 ];
+
+// 同系列一次最多顯示幾款（寶可夢系列有 60 幾款，全列太長）。
+const SERIES_DISPLAY_MAX = 24;
 
 function RelatedCard({ item }: { item: RelatedGameItem }) {
   return (
@@ -85,16 +89,22 @@ export default function RelatedGamesSection({
           {GROUP_ORDER.map(({ key, title }) => {
             const items = groups[key] ?? [];
             if (items.length === 0) return null;
+            const shown =
+              key === "series" ? items.slice(0, SERIES_DISPLAY_MAX) : items;
+            const hidden = items.length - shown.length;
             return (
               <div key={key} className="related-group">
                 <h3>
                   {title}（{items.length}）
                 </h3>
                 <div className="related-row">
-                  {items.map((item) => (
+                  {shown.map((item) => (
                     <RelatedCard key={item.id} item={item} />
                   ))}
                 </div>
+                {hidden > 0 && (
+                  <p className="related-more">同系列還有 {hidden} 款未顯示</p>
+                )}
               </div>
             );
           })}

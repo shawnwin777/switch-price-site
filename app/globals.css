@@ -2093,6 +2093,12 @@ a.home-about-donate-btn:hover {
   padding-top: 4px;
 }
 
+.related-more {
+  color: var(--muted);
+  font-size: 13px;
+  margin: 8px 0 0;
+}
+
 @media (max-width: 640px) {
   .related-card {
     flex-basis: 128px;

@@ -1,13 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { cookies } from "next/headers";
+import { getAdultState } from "@/lib/adult-auth";
 import GachaClient from "@/components/GachaClient";
 import SearchPanel from "@/components/SearchPanel";
 import AiAskPanel from "@/components/AiAskPanel";
 import ShortsCarousel from "@/components/ShortsCarousel";
 import { getCachedShorts } from "@/lib/cached-data";
 import type { ShortsVideo } from "@/lib/youtube-shorts";
-import { ADULT_COOKIE_NAME, isShowAdultCookieValue } from "@/lib/adult-filter";
 
 export const metadata: Metadata = {
   title: "今天玩什麼？｜Shawn Game Studio",
@@ -34,10 +33,9 @@ export default async function GachaPage({
         ? "ai"
         : "gacha";
   const q = (searchParams.q ?? "").trim().slice(0, 100);
-  // 成人 opt-in（2026-12-04）：cookie sgs_show_adult=1 才抽／查色情遊戲，預設不抽。
-  const showAdult = isShowAdultCookieValue(
-    cookies().get(ADULT_COOKIE_NAME)?.value
-  );
+  // 成人 opt-in（2026-12-04，登入才能看）：必須同時已登入＋已勾選
+  // 才抽／查色情遊戲，預設不抽（見 lib/adult-auth.ts）。
+  const { showAdult, isLoggedIn } = await getAdultState();
   // YT Shorts 輪播（2026-12-04）：頻道公開 RSS、每小時快取；抓不到
   // 就拋錯（getCachedShorts 不快取空結果），這裡接住、輪播安靜隱藏，
   // 整頁照常顯示，不讓 RSS 失敗拖垮 /gacha。
@@ -87,11 +85,11 @@ export default async function GachaPage({
       </div>
 
       {tab === "search" ? (
-        <SearchPanel q={q} showAdult={showAdult} />
+        <SearchPanel q={q} showAdult={showAdult} isLoggedIn={isLoggedIn} />
       ) : tab === "ai" ? (
         <AiAskPanel />
       ) : (
-        <GachaClient showAdult={showAdult} />
+        <GachaClient showAdult={showAdult} isLoggedIn={isLoggedIn} />
       )}
 
       {/* LINE 導流（2026-12-04）：頁面最底部，抽獎／查價結果之下。 */}

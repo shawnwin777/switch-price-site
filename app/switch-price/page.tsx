@@ -85,7 +85,7 @@ function parseParams(searchParams: SearchParams) {
     platform: parsedPlatform,
     productType,
     typeExplicit,
-    demo: demo === "1" || demo === "2" || demo === "3" ? Number(demo) : undefined,
+    demo: demo === "1" || demo === "2" || demo === "3" || demo === "4" ? Number(demo) : undefined,
     country:
       country && COUNTRY_MAP[country] ? country : undefined,
     sort: (SORT_KEYS as string[]).includes(sort ?? "")
@@ -135,20 +135,22 @@ export default async function HomePage({
   const cookieVisible = parseVisibleCountriesCookie(
     cookieStore.get(VISIBLE_COUNTRIES_COOKIE)?.value
   );
-  // 成人 opt-in（2026-12-04）：cookie sgs_show_adult=1 才顯示色情遊戲，
-  // 預設隱藏。hideAdult 進快取 key，不同設定不會共用同一份快取。
-  const showAdult = isShowAdultCookieValue(
-    cookieStore.get(ADULT_COOKIE_NAME)?.value
-  );
-  const hideAdult = !showAdult;
-  const serverVisibleScope = visibleScopeString(
-    cookieVisible ?? DEFAULT_VISIBLE_CODES
-  );
+  // 成人 opt-in（2026-12-04，登入才能看）：必須同時已登入＋已勾選
+  // 才顯示色情遊戲，預設隱藏。hideAdult 進快取 key，不同設定不會
+  // 共用同一份快取。這頁已有 user，直接用 !!user，不另查
+  // （見 lib/adult-auth.ts 的分層說明）。
   const db = createSupabaseServerClient();
   const {
     data: { user },
   } = await db.auth.getUser();
   const userId = user?.id ?? null;
+  const showAdult =
+    !!user &&
+    isShowAdultCookieValue(cookieStore.get(ADULT_COOKIE_NAME)?.value);
+  const hideAdult = !showAdult;
+  const serverVisibleScope = visibleScopeString(
+    cookieVisible ?? DEFAULT_VISIBLE_CODES
+  );
 
   // 個人 id 清單即時取（小查詢，不快取；同時是快取鍵的一部分，
   // 所以收藏／購買一變，下次就是新的 key，不會拿到舊的排除結果）。
