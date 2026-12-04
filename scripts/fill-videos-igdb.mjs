@@ -35,9 +35,9 @@
 // 寫入：本腳本不寫庫（--apply 保留參數相容、會被忽略）。輸出 UPDATE SQL 檔給
 //   shawn 在 SQL Editor 跑（IS NULL 守衛，不覆蓋已有的手動值）：
 //     UPDATE games SET youtube_id = '<video_id>' WHERE slug = '<slug>' AND youtube_id IS NULL;
-//   SQL 檔按來源分兩群、每檔約 190KB：
-//     ~/workspace/videos-igdb-backfill-20261204-partNN.sql
-//     ~/workspace/videos-youtube-backfill-20261204-partNN.sql
+//   SQL 檔按來源分兩群、每檔約 190KB，檔名帶執行時間（分批跑不互蓋）：
+//     ~/workspace/videos-igdb-backfill-20261204-HHMMSS-partNN.sql
+//     ~/workspace/videos-youtube-backfill-20261204-HHMMSS-partNN.sql
 //   摘要寫到 data/igdb-video-fills.json（counts、fills、no_match、ambiguous；
 //   每筆註明 source；格式比照 data/igdb-screenshot-fills.json 的寫法）。
 //   沒影片的名單累積在 data/igdb-no-videos.json（{slug: [已試過的來源]}，
@@ -67,7 +67,13 @@ const MAX_RETRIES = 3;
 const YOUTUBE_MAX_RESULTS = 5;
 const YOUTUBE_SOFT_CAP_PER_KEY = 90; // 每把 key 每天 100 次，留 10% 給當天其他用途
 const SQL_FILE_BYTES = 190 * 1024; // 每檔約 190KB
-const SQL_DATE = '20261204';
+// SQL 檔名帶上執行時間（YYYYMMDD-HHMMSS），分批跑也不會互相覆蓋
+// （舊版只用固定日期，同一天跑兩批會蓋掉上一批的 SQL 檔）。
+const SQL_DATE = (() => {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+})();
 
 const DATA_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'data');
 const SQL_DIR = join(homedir(), 'workspace');
