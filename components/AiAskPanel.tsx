@@ -14,7 +14,7 @@ import type { AiGamePrice } from "@/app/api/ai-ask/route";
 
 const EXAMPLES = [
   "卡比之星跟 GTA 哪個好玩？",
-  "推薦一款 200 元以下的合作遊戲",
+  "薩爾達跟星之卡比哪個好玩？",
 ];
 
 type Status = "idle" | "loading" | "done" | "error";
