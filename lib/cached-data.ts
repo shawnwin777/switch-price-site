@@ -35,6 +35,7 @@ import {
   fetchGamesPagePublicCore,
   fetchGamePublicCore,
   fetchHistoricalLowPagePublic,
+  fetchLimitedTimeFreePublic,
   fetchNearLowPagePublic,
   fetchUpcomingPagePublic,
   getLatestFx,
@@ -44,6 +45,7 @@ import {
   type GamesPagePublicArgs,
   type GamesPageResult,
   type HistoricalLowPageResult,
+  type LimitedTimeFreeGame,
   type NearLowPageResult,
   type UpcomingPageResult,
 } from "./data";
@@ -654,4 +656,23 @@ export const getCachedHistoricalLowPage = unstable_cache(
   },
   ["historical-low-page-v3"],
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["historical-low"] }
+);
+
+/** 限時免費（/switch-price 牆頂區塊，2026-12-04 shawn 決定）。
+ *  公開資料，key 含可見國家範圍＋成人設定（跟牆面同一套）。
+ *  空陣列是正常結果（目前 DB 裡 0 款），直接快取；查詢失敗時
+ *  fetch 端已回 []（區塊隱藏），不拋錯、不毒快取。 */
+export const getCachedLimitedTimeFree = unstable_cache(
+  async (
+    country: string | undefined,
+    visibleCountries: string[] | "ALL" | undefined,
+    hideAdult = true
+  ): Promise<LimitedTimeFreeGame[]> =>
+    fetchLimitedTimeFreePublic(createPublicClient(), {
+      country,
+      visibleCountries,
+      hideAdult,
+    }),
+  ["limited-time-free-v1"],
+  { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["limited-time-free"] }
 );

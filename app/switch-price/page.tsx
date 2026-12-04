@@ -6,6 +6,7 @@ import {
   getUserCollectionGameIds,
   getUserPurchaseGameIds,
   overlayMyGameFlags,
+  PLACEHOLDER_COVER,
   type HomeSortKey,
 } from "@/lib/data";
 import {
@@ -13,6 +14,7 @@ import {
   getCachedHistoricalLowPage,
   getCachedLatestFx,
   getCachedLatestPriceUpdate,
+  getCachedLimitedTimeFree,
   getCachedNearLowPage,
   getCachedProductTypes,
   getCachedUpcomingPage,
@@ -28,6 +30,9 @@ import {
 import { isAdminEmail } from "@/lib/admin";
 import { ADULT_COOKIE_NAME, isShowAdultCookieValue } from "@/lib/adult-filter";
 import HomeClient from "@/components/HomeClient";
+import LimitedTimeFreeSection, {
+  type LimitedTimeFreeCardItem,
+} from "@/components/LimitedTimeFreeSection";
 
 // Switch 比價牆（2026-11-23 從 / 搬到 /switch-price；/ 導向 /home）。
 // 資料頁面用 force-dynamic：建置時不呼叫 Supabase，
@@ -167,6 +172,7 @@ export default async function HomePage({
     nearLow,
     upcoming,
     historicalLow,
+    limitedTimeFree,
   ] = await Promise.all([
     getCachedGamesPagePublic({
       ...params,
@@ -204,6 +210,13 @@ export default async function HomePage({
       totalPages: 0,
       error: "查詢失敗",
     })),
+    // 限時免費（2026-12-04）：原價 > 0、現價 0、有未來截止日；
+    // 失敗或 0 款時回 []，區塊直接不顯示，不拖垮牆面。
+    getCachedLimitedTimeFree(
+      params.country,
+      cookieVisible ?? undefined,
+      hideAdult
+    ).catch(() => []),
   ]);
   // 個人狀態即時補上（快取裡沒有個人資料）。
   const page = {
@@ -223,6 +236,18 @@ export default async function HomePage({
     Boolean(params.country) ||
     params.onlySale ||
     params.onlyMine;
+
+  // 限時免費卡片資料（精簡欄位傳給 Client Component；0 款時元件不渲染）。
+  const limitedTimeFreeItems: LimitedTimeFreeCardItem[] =
+    limitedTimeFree.map(({ game, freePrice }) => ({
+      slug: game.slug,
+      title: game.title_zh,
+      coverUrl: game.cover_url ?? PLACEHOLDER_COVER,
+      regularRaw: freePrice.regular_raw ?? 0,
+      currency: freePrice.currency,
+      countryName: freePrice.country_name ?? freePrice.country,
+      saleEnd: freePrice.sale_end as string,
+    }));
 
   return (
     <>
@@ -258,6 +283,7 @@ export default async function HomePage({
           )
         )}
       </div>
+      <LimitedTimeFreeSection items={limitedTimeFreeItems} />
       <div className="feature-cards">
         <Link href="/upcoming" className="feature-card">
           <div className="feature-card-title">📅 準備上市</div>

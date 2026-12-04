@@ -1852,6 +1852,115 @@ export async function fetchHistoricalLowPagePublic(
 }
 
 // ============================================================================
+// 限時免費（/switch-price 牆頂區塊，2026-12-04 shawn 決定）
+// ----------------------------------------------------------------------------
+// 定義：某個可見國家的價格列同時滿足——
+//   原價 regular_raw > 0、現價 effective_raw = 0、
+//   有截止日 sale_end 且在未來。
+// 一直免費的遊戲（原價就是 0）不算；限時免費是「付費遊戲限時 0 元」。
+// 2026-12-04 實測：prices 表裡符合條件的列是 0 筆（一直免費的 1,123 列
+// 全部是 regular_raw = 0、sale_end = NULL），所以區塊平時不顯示，
+// 有特價出現時自動出現。未確認價格（verified = false）不算。
+// 成人過濾：hideAdult 時用標題擋掉色情遊戲（跟牆面同一套）；未具名
+// 遊戲（is_unnamed）也不列入。失敗時回 []（區塊隱藏，不拖垮牆面）。
+// ============================================================================
+
+/** 單一價格列是否為限時免費（純函式，可單元測試；now 預設現在）。 */
+export function isLimitedTimeFreePrice(
+  p: Pick<
+    Price,
+    "regular_raw" | "effective_raw" | "sale_end" | "verified" | "country"
+  >,
+  now = Date.now(),
+  visibleCountries?: ReadonlySet<string>
+): boolean {
+  if (visibleCountries && !visibleCountries.has(p.country)) return false;
+  if (!isVerifiedPrice(p)) return false;
+  if ((p.regular_raw ?? 0) <= 0) return false;
+  if ((p.effective_raw ?? -1) !== 0) return false;
+  if (!p.sale_end) return false;
+  const end = new Date(p.sale_end).getTime();
+  return !Number.isNaN(end) && end > now;
+}
+
+/** 限時免費的一款遊戲＋免費的那筆價格列（可見國家裡截止日最近的）。 */
+export interface LimitedTimeFreeGame {
+  game: GameWithPrices;
+  freePrice: Price;
+}
+
+export async function fetchLimitedTimeFreePublic(
+  db: SupabaseClient,
+  opts: {
+    country?: string;
+    visibleCountries?: string[] | "ALL";
+    hideAdult?: boolean;
+  } = {}
+): Promise<LimitedTimeFreeGame[]> {
+  const nowIso = new Date().toISOString();
+  // 可見國家：?country=XX 單一國家優先；"ALL"／未設定＝全部國家。
+  const effectiveCountries: string[] | null = opts.country
+    ? [opts.country]
+    : opts.visibleCountries === "ALL" || !opts.visibleCountries
+      ? null
+      : opts.visibleCountries;
+  const visibleSet = effectiveCountries
+    ? new Set(effectiveCountries)
+    : undefined;
+  const PRICE_COLUMNS =
+    "id,game_id,country,country_name,currency,regular_raw,effective_raw,discount_pct,discount_raw,sale_end,price_twd,is_historical_low,verified,updated_at";
+  const rows: Price[] = [];
+  const PAGE = 1000;
+  let from = 0;
+  for (;;) {
+    let q = db
+      .from("prices")
+      .select(PRICE_COLUMNS)
+      .eq("effective_raw", 0)
+      .gt("regular_raw", 0)
+      .gt("sale_end", nowIso)
+      .order("sale_end", { ascending: true })
+      .range(from, from + PAGE - 1);
+    if (effectiveCountries) q = q.in("country", effectiveCountries);
+    const { data, error } = await q;
+    if (error) {
+      console.warn("[data] 限時免費查詢失敗：", error.message);
+      return [];
+    }
+    const batch = (data as Price[] | null) ?? [];
+    rows.push(...batch);
+    if (batch.length < PAGE || from + PAGE >= 5000) break;
+    from += PAGE;
+  }
+  // 每款只留截止日最近的那筆免費列（同一款多國免費時顯示最急的那個）。
+  const byGame = new Map<string, Price>();
+  for (const r of rows) {
+    if (!isLimitedTimeFreePrice(r, Date.now(), visibleSet)) continue;
+    const cur = byGame.get(r.game_id);
+    if (!cur || (r.sale_end ?? "") < (cur.sale_end ?? "")) {
+      byGame.set(r.game_id, r);
+    }
+  }
+  const ids = [...byGame.keys()];
+  if (ids.length === 0) return [];
+  const hideAdult = opts.hideAdult !== false;
+  const games = await fetchGamesByIdsPublic(db, ids);
+  const items: LimitedTimeFreeGame[] = [];
+  for (const g of games) {
+    if (g.is_unnamed) continue;
+    if (hideAdult && isPornGame(g)) continue;
+    const freePrice = byGame.get(g.id);
+    if (!freePrice) continue;
+    items.push({ game: g, freePrice });
+  }
+  // 截止日最近先（最急的先被看到）。
+  items.sort((a, b) =>
+    (a.freePrice.sale_end ?? "").localeCompare(b.freePrice.sale_end ?? "")
+  );
+  return items;
+}
+
+// ============================================================================
 // 準備上市（/upcoming）
 // ----------------------------------------------------------------------------
 // 規則：release_date（上市日期）> 今天（台北日期）的遊戲，越快上市越前面。

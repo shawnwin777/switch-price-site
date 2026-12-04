@@ -3347,3 +3347,141 @@ table.price-table {
   margin: 12px 4px 0;
   text-align: center;
 }
+
+/* ---------- 限時免費（/switch-price 牆頂，2026-12-04 shawn 決定） ---------- */
+/* 標題列可收起／展開（預設展開，跟 Shorts 輪播同一套做法）；沒資料時
+ * 元件直接不渲染。卡片小而輕：16:9 小封面＋標題＋原價→免費＋截止日，
+ * 橫向滑動，點卡片進遊戲詳情頁。 */
+.ltf-section {
+  background: rgba(13, 20, 48, 0.6);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  margin: 12px 0 4px;
+  padding: 4px 12px 12px;
+}
+
+.ltf-header {
+  align-items: center;
+  background: none;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  padding: 10px 2px 8px;
+  text-align: left;
+  width: 100%;
+}
+
+.ltf-title {
+  align-items: center;
+  display: inline-flex;
+  font-size: 16px;
+  font-weight: 800;
+  gap: 8px;
+  letter-spacing: 1px;
+}
+
+.ltf-icon {
+  font-size: 16px;
+}
+
+.ltf-badge {
+  border: 1px solid var(--cyan);
+  border-radius: 20px;
+  color: var(--cyan);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0;
+  padding: 2px 8px;
+}
+
+.ltf-chevron {
+  color: var(--cyan);
+  font-size: 18px;
+  text-shadow: 0 0 10px rgba(0, 240, 255, 0.6);
+}
+
+.ltf-track {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding: 2px 2px 6px;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+}
+
+.ltf-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: inherit;
+  display: block;
+  flex: 0 0 180px;
+  overflow: hidden;
+  scroll-snap-align: start;
+  text-decoration: none;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.ltf-card:hover {
+  border-color: var(--cyan);
+  box-shadow: 0 0 14px rgba(0, 240, 255, 0.35);
+}
+
+.ltf-thumb {
+  aspect-ratio: 16 / 9;
+  background: #000;
+  display: block;
+  overflow: hidden;
+}
+
+.ltf-thumb img {
+  display: block;
+  height: 100%;
+  object-fit: cover;
+  width: 100%;
+}
+
+.ltf-card-title {
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  display: -webkit-box;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.4;
+  overflow: hidden;
+  padding: 8px 9px 0;
+}
+
+.ltf-card-price {
+  color: var(--muted);
+  display: block;
+  font-size: 11px;
+  padding: 4px 9px 0;
+}
+
+.ltf-card-price s {
+  color: var(--muted);
+}
+
+.ltf-free {
+  color: var(--cyan);
+  font-size: 13px;
+}
+
+.ltf-card-end {
+  color: var(--muted);
+  display: block;
+  font-size: 11px;
+  line-height: 1.5;
+  padding: 2px 9px 9px;
+}
+
+@media (min-width: 760px) {
+  .ltf-card {
+    flex-basis: 200px;
+  }
+}
