@@ -22,8 +22,11 @@ import { searchGames, type SearchResultItem } from "@/lib/search-games";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
+// 模型（2026-12-04）：gemini-2.5-flash 已對新用戶停用，generateContent
+// 回 404「no longer available to new users」，Google 建議改用
+// gemini-3.5-flash-lite（key 本身是好的、API 也有開，壞的是模型名）。
 const GEMINI_URL =
-  "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent";
+  "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent";
 const GEMINI_TIMEOUT_MS = 20_000;
 const MAX_QUESTION_LENGTH = 300;
 const RATE_LIMIT_PER_HOUR = 30;
