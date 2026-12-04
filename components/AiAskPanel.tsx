@@ -63,7 +63,7 @@ export default function AiAskPanel() {
   return (
     <>
       <p className="muted" style={{ marginTop: 0, lineHeight: 1.7 }}>
-        不知道玩什麼、想比較兩款遊戲，或想找符合預算的遊戲，直接問 AI：
+        不知道玩什麼、想比較兩款遊戲、想找符合預算的遊戲，或想問新作什麼時候上市，直接問 AI：
         回答會附上站上的台灣真實價格。
       </p>
 

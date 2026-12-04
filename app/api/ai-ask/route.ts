@@ -8,9 +8,11 @@
 // 流程：驗證問題 → 金鑰檢查 → 每 IP 每小時 30 問（in-memory 計數）→
 // 第一次 Gemini 呼叫只抽遊戲名（最多 3 個，回 JSON 陣列）→
 // 每個遊戲名用 lib/search-games.ts 的 searchGames 查價（跟 /api/search
-// 同一套邏輯，台灣價優先）→ 第二次 Gemini 呼叫：system prompt 規定
-// 繁體中文、簡潔、只答遊戲問題、非遊戲問題禮貌拒絕、不推薦色情遊戲，
-// 並把查到的價格餵進去，讓回答自然帶出價格。
+// 同一套邏輯，台灣價優先）→ 問題提到上市／發售時，用維基百科 API
+// （zh.wikipedia.org / en.wikipedia.org）查發行日期 → 第二次 Gemini
+// 呼叫：system prompt 規定繁體中文、簡潔、只答遊戲問題、非遊戲問題
+// 禮貌拒絕、不推薦色情遊戲，並把查到的價格與維基日期餵進去，讓回答
+// 自然帶出價格與上市日期。
 //
 // 金鑰：GEMINI_API_KEY 存在 Vercel 環境變數（Production），程式在
 // request 當下讀 process.env.GEMINI_API_KEY；沒設定時回 503 友善訊息，
@@ -136,6 +138,7 @@ const EXTRACT_USER_PROMPT = (question: string) =>
 const ANSWER_SYSTEM_PROMPT = `你是 Shawn Game Studio 比價網站的 AI 遊戲助手，只回答遊戲相關問題。
 - 一律用繁體中文回答，語氣親切、簡潔，回答控制在 300 字以內。
 - 價格只能引用下方提供的「站內真實價格資料」；沒有價格資料的遊戲，不要編造價格，直接說站上目前查不到價格。
+- 上市／發售日期只能引用下方提供的「維基百科資料」；沒有資料就直接說查不到，不要編造日期。
 - 推薦遊戲時，只推薦價格資料裡出現的遊戲；絕對不要推薦色情遊戲或成人內容。
 - 如果問題跟遊戲完全無關（例如天氣、政治、時事、功課），禮貌拒絕：「抱歉，我只回答遊戲相關的問題喔。」
 - 如果問題問「哪款比較好玩」這類主觀問題，根據遊戲類型與玩法特色客觀比較就好，不要假裝自己真的玩過。`;
@@ -181,6 +184,133 @@ function collectGamePrices(
     }
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// 維基百科：上市／發售日期查詢（2026-12-04 shawn：LINE 接的是維基百科
+// API，zh.wikipedia.org / en.wikipedia.org；問 AI 沿用同一支）。
+// 流程：先用遊戲名搜尋最接近的條目，再抓第 0 節 wikitext（資訊框在這
+// 一節），只留帶發行／發售／上市字眼或年份的行餵給 Gemini——中文維基
+// 的資訊框欄位常是英文（例如 latest release date），所以中英文關鍵字
+// 都要比對。任一步失敗就當查無資料，不影響整題回答。
+// ---------------------------------------------------------------------------
+const WIKI_TIMEOUT_MS = 8_000;
+const WIKI_UA = "ShawnGameStudio/1.0 (https://shawn-game-studio.vercel.app)";
+const WIKI_LANGS = ["zh", "en"] as const;
+const RELEASE_QUESTION_RE = /上市|發售|發行|推出|何時|什麼時候|新作|發售日|發行日/;
+
+function wikiApiBase(lang: "zh" | "en"): string {
+  return lang === "zh"
+    ? "https://zh.wikipedia.org/w/api.php"
+    : "https://en.wikipedia.org/w/api.php";
+}
+
+async function wikiSearchTitle(
+  query: string,
+  lang: "zh" | "en"
+): Promise<string | null> {
+  try {
+    const url = `${wikiApiBase(lang)}?action=query&format=json&list=search&srsearch=${encodeURIComponent(query)}&srlimit=1`;
+    const res = await fetch(url, {
+      headers: { "User-Agent": WIKI_UA },
+      signal: AbortSignal.timeout(WIKI_TIMEOUT_MS),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      query?: { search?: { title?: string }[] };
+    };
+    const title = data?.query?.search?.[0]?.title;
+    return typeof title === "string" ? title : null;
+  } catch {
+    return null;
+  }
+}
+
+async function wikiSectionZero(
+  title: string,
+  lang: "zh" | "en"
+): Promise<string | null> {
+  try {
+    const url = `${wikiApiBase(lang)}?action=parse&format=json&page=${encodeURIComponent(title)}&prop=wikitext&section=0`;
+    const res = await fetch(url, {
+      headers: { "User-Agent": WIKI_UA },
+      signal: AbortSignal.timeout(WIKI_TIMEOUT_MS),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      parse?: { wikitext?: { "*": string } };
+    };
+    const text = data?.parse?.wikitext?.["*"];
+    return typeof text === "string" && text.trim() ? text : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 從第 0 節 wikitext 只留跟發行日期有關的行（資訊框的發行日＋導言提到的日期）。 */
+function pickWikiDateLines(wikitext: string, lang: "zh" | "en"): string {
+  const dateRe = /20\d\d/;
+  const keyRe =
+    lang === "zh" ? /發行|發售|上市|release/i : /released|release date/i;
+  const lines = wikitext
+    .split("\n")
+    .map((l) =>
+      l
+        .replace(/\{\{[^}]*\}\}/g, "")
+        .replace(/<[^>]*>/g, "")
+        .trim()
+    )
+    .filter((l) => l.length > 0 && dateRe.test(l) && keyRe.test(l))
+    .map((l) => (l.length > 200 ? l.slice(0, 200) : l));
+  return lines.slice(0, 6).join("\n").slice(0, 1500);
+}
+
+interface WikiInfo {
+  name: string;
+  title: string;
+  lang: "zh" | "en";
+  text: string;
+  url: string;
+}
+
+async function fetchWikiForNames(names: string[]): Promise<WikiInfo[]> {
+  const settled = await Promise.allSettled(
+    names.map(async (name): Promise<WikiInfo | null> => {
+      for (const lang of WIKI_LANGS) {
+        const title = await wikiSearchTitle(name, lang);
+        if (!title) continue;
+        const wikitext = await wikiSectionZero(title, lang);
+        if (!wikitext) continue;
+        const text = pickWikiDateLines(wikitext, lang);
+        if (!text) continue;
+        return {
+          name,
+          title,
+          lang,
+          text,
+          url:
+            lang === "zh"
+              ? `https://zh.wikipedia.org/wiki/${encodeURIComponent(title)}`
+              : `https://en.wikipedia.org/wiki/${encodeURIComponent(title)}`,
+        };
+      }
+      return null;
+    })
+  );
+  const out: WikiInfo[] = [];
+  for (const r of settled) {
+    if (r.status === "fulfilled" && r.value) out.push(r.value);
+  }
+  return out;
+}
+
+function formatWikiData(infos: WikiInfo[]): string {
+  if (infos.length === 0) {
+    return "（本次問題沒有提到可查上市日期的遊戲，或維基百科上查不到這些遊戲的發行日期）";
+  }
+  return infos
+    .map((w) => `- ${w.name}（維基百科「${w.title}」）：\n${w.text}`)
+    .join("\n");
 }
 
 export async function POST(request: NextRequest) {
@@ -255,13 +385,19 @@ export async function POST(request: NextRequest) {
   }
   const games = collectGamePrices(perName);
 
-  // 第二次 Gemini 呼叫：帶價格資料回答。
+  // 問上市／發售時間時，用維基百科查發行日期（失敗就當查無資料）。
+  const wiki: WikiInfo[] =
+    names.length > 0 && RELEASE_QUESTION_RE.test(q)
+      ? await fetchWikiForNames(names)
+      : [];
+
+  // 第二次 Gemini 呼叫：帶價格資料與維基日期回答。
   let answer: string;
   try {
     answer = await callGemini(
       apiKey,
       ANSWER_SYSTEM_PROMPT,
-      `使用者問題：${q}\n\n站內真實價格資料（台灣價；沒有列出的遊戲表示站上目前查不到價格）：\n${formatPriceData(games)}\n\n請用繁體中文回答。`
+      `使用者問題：${q}\n\n站內真實價格資料（台灣價；沒有列出的遊戲表示站上目前查不到價格）：\n${formatPriceData(games)}\n\n維基百科資料（上市／發售日期；沒有列出的遊戲表示維基百科上查不到）：\n${formatWikiData(wiki)}\n\n請用繁體中文回答。`
     );
   } catch (e) {
     console.warn("[api/ai-ask] 生成回答失敗：", e);
