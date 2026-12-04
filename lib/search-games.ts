@@ -38,6 +38,9 @@ discount_pct: number | null;
 on_sale: boolean;
 /** 特價截止日（ISO；Steam／PS 來源沒有，Switch 沒特價時也沒有） */
 sale_end: string | null;
+/** 封面圖：Steam／Xbox／PS／免費來源有（特價清單自帶）；Switch
+ *  來源沒有（由扭蛋再用 DB 封面補，見 /api/gacha enrichSwitchItems）。 */
+cover_url?: string | null;
 /** 價格是哪一國的（Switch 沒台灣價時回全球最低價的國家） */
 country: string | null;
 is_historical_low: boolean;
@@ -315,6 +318,7 @@ on_sale: discount > 0,
 sale_end: null,
 country: "TW",
 is_historical_low: false,
+cover_url: `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${r.appId}/header.jpg`,
 url: `https://store.steampowered.com/app/${r.appId}/`,
 };
 });
@@ -404,6 +408,7 @@ on_sale: d > 0,
 sale_end: parseSaleEnd(it.subLine),
 country: "TW",
 is_historical_low: false,
+cover_url: it.image ?? null,
 url: urlOf(it),
 };
 });
@@ -546,6 +551,7 @@ free_status: upcoming ? "upcoming" : "now",
 sale_end: upcoming ? null : parseClaimEnd(it.subLine),
 country: null,
 is_historical_low: false,
+cover_url: it.image ?? null,
 claim_info: claimParts.length > 0 ? claimParts.join(" · ") : null,
 url: it.url,
 };

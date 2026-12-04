@@ -86,6 +86,8 @@ interface SearchResultItem {
   kind?: "game" | "dlc";
   free_status?: "now" | "upcoming";
   claim_info?: string | null;
+  /** 封面圖（/api/search 回的；Switch 來源沒有，再由 enrichSwitchItems 補）。 */
+  cover_url?: string | null;
 }
 
 type GachaPlatform = "all" | "switch" | "switch2" | "steam" | "ps" | "xbox" | "free";
@@ -316,7 +318,11 @@ function toGachaGame(x: SearchResultItem): GachaGame {
     sale_end: x.sale_end ?? null,
     is_historical_low: x.is_historical_low === true,
     is_free: x.is_free === true,
-    cover_url: steamCoverFromUrl(x.url) ?? PLACEHOLDER_COVER,
+    // 封面：搜尋 API 帶回來的優先（Steam／Xbox／PS／免費都有）；
+    // 沒有時 Steam 用商店 header 圖、其餘放占位圖；Switch 再由
+    // enrichSwitchItems 用 DB 封面覆蓋。
+    cover_url:
+      x.cover_url ?? steamCoverFromUrl(x.url) ?? PLACEHOLDER_COVER,
     url,
     claim_info: x.claim_info ?? null,
   };

@@ -368,7 +368,7 @@ export default function GachaClient({ showAdult }: { showAdult: boolean }) {
       )}
 
       {games.length > 0 && (
-        <div style={{ marginTop: 20, display: "grid", gap: 16 }}>
+        <div className="game-grid" style={{ marginTop: 20 }}>
           {games.map((g) => {
             const isInternal = g.url.startsWith("/games/");
             const title = (
@@ -379,8 +379,27 @@ export default function GachaClient({ showAdult }: { showAdult: boolean }) {
                 )}
               </>
             );
-            const card = (
+            // 封面跟比價牆的 GameCard 同一套做法：game-card-cover  class
+            // 直接放在 <img> 上（不是包一層 div——包 div 時 img 只剩
+            // 原始尺寸，卡片會被 16:9 的空 div 撐得超大），整張圖包
+            // 進連結，點圖就進商店／詳情頁。
+            const cover = (
+              <img
+                className="game-card-cover"
+                src={g.cover_url ?? PLACEHOLDER_COVER}
+                alt={g.title_zh}
+                loading="lazy"
+                onError={(e) => {
+                  const img = e.currentTarget;
+                  if (img.src !== window.location.origin + PLACEHOLDER_COVER) {
+                    img.src = PLACEHOLDER_COVER;
+                  }
+                }}
+              />
+            );
+            return (
               <div
+                key={g.id}
                 className="game-card"
                 style={{
                   boxShadow: `0 0 24px ${hexToRgba(
@@ -400,13 +419,13 @@ export default function GachaClient({ showAdult }: { showAdult: boolean }) {
                     boxShadow: `0 0 10px ${resultPlatformColor(g.platform)}`,
                   }}
                 />
-                <div className="game-card-cover">
-                  <img
-                    src={g.cover_url ?? PLACEHOLDER_COVER}
-                    alt={g.title_zh}
-                    loading="lazy"
-                  />
-                </div>
+                {isInternal ? (
+                  <Link href={g.url}>{cover}</Link>
+                ) : (
+                  <a href={g.url} target="_blank" rel="noopener noreferrer">
+                    {cover}
+                  </a>
+                )}
                 <div className="game-card-body">
                   <div className="game-card-title">
                     {isInternal ? (
@@ -477,7 +496,6 @@ export default function GachaClient({ showAdult }: { showAdult: boolean }) {
                 </div>
               </div>
             );
-            return <div key={g.id}>{card}</div>;
           })}
         </div>
       )}
