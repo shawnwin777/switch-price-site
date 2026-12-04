@@ -10,7 +10,7 @@
 
 import { useState } from "react";
 import { formatTwd, saleEndLabel } from "@/lib/format";
-import type { AiGamePrice } from "@/app/api/ai-ask/route";
+import type { AiGamePrice, WikiInfo } from "@/app/api/ai-ask/route";
 
 const EXAMPLES = [
   "卡比之星跟 GTA 哪個好玩？",
@@ -24,6 +24,7 @@ export default function AiAskPanel() {
   const [status, setStatus] = useState<Status>("idle");
   const [answer, setAnswer] = useState("");
   const [games, setGames] = useState<AiGamePrice[]>([]);
+  const [wiki, setWiki] = useState<WikiInfo[]>([]);
   const [error, setError] = useState("");
 
   async function ask(q: string) {
@@ -34,6 +35,7 @@ export default function AiAskPanel() {
     setError("");
     setAnswer("");
     setGames([]);
+    setWiki([]);
     try {
       const res = await fetch("/api/ai-ask", {
         method: "POST",
@@ -44,6 +46,7 @@ export default function AiAskPanel() {
         ok: boolean;
         answer?: string;
         games?: AiGamePrice[];
+        wiki?: WikiInfo[];
         error?: string;
       };
       if (!res.ok || !data.ok) {
@@ -53,6 +56,7 @@ export default function AiAskPanel() {
       }
       setAnswer(data.answer ?? "");
       setGames(data.games ?? []);
+      setWiki(data.wiki ?? []);
       setStatus("done");
     } catch {
       setError("連線失敗，請檢查網路後再試一次。");
@@ -155,6 +159,61 @@ export default function AiAskPanel() {
           >
             {answer}
           </div>
+          {wiki.length > 0 && (
+            <section style={{ marginTop: 16 }}>
+              <h2 style={{ fontSize: 16, margin: "0 0 8px" }}>
+                維基百科（上市日期來源）
+              </h2>
+              <div style={{ display: "grid", gap: 8 }}>
+                {wiki.map((w, i) => (
+                  <div
+                    key={`${w.title}-${i}`}
+                    style={{
+                      display: "flex",
+                      gap: 12,
+                      alignItems: "center",
+                      border: "1px solid var(--line)",
+                      borderRadius: 10,
+                      padding: "10px 12px",
+                      background: "var(--card)",
+                      fontSize: 14,
+                      lineHeight: 1.6,
+                    }}
+                  >
+                    {w.image && (
+                      <img
+                        src={w.image}
+                        alt={w.title}
+                        style={{
+                          width: 72,
+                          height: 72,
+                          objectFit: "contain",
+                          borderRadius: 8,
+                          background: "var(--bg)",
+                          flexShrink: 0,
+                        }}
+                      />
+                    )}
+                    <span>
+                      <strong>{w.title}</strong>
+                      <a
+                        href={w.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        style={{
+                          display: "block",
+                          fontSize: 13,
+                          color: "var(--cyan)",
+                        }}
+                      >
+                        在維基百科上查看
+                      </a>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
           {games.length > 0 && (
             <section style={{ marginTop: 16 }}>
               <h2 style={{ fontSize: 16, margin: "0 0 8px" }}>

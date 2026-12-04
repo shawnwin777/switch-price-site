@@ -139,6 +139,7 @@ const ANSWER_SYSTEM_PROMPT = `你是 Shawn Game Studio 比價網站的 AI 遊戲
 - 一律用繁體中文回答，語氣親切、簡潔，回答控制在 300 字以內。
 - 價格只能引用下方提供的「站內真實價格資料」；沒有價格資料的遊戲，不要編造價格，直接說站上目前查不到價格。
 - 上市／發售日期只能引用下方提供的「維基百科資料」；沒有資料就直接說查不到，不要編造日期。
+- 問新作時，回答要同時說出遊戲名字和上市日期（都在維基百科資料裡）。
 - 推薦遊戲時，只推薦價格資料裡出現的遊戲；絕對不要推薦色情遊戲或成人內容。
 - 如果問題跟遊戲完全無關（例如天氣、政治、時事、功課），禮貌拒絕：「抱歉，我只回答遊戲相關的問題喔。」
 - 如果問題問「哪款比較好玩」這類主觀問題，根據遊戲類型與玩法特色客觀比較就好，不要假裝自己真的玩過。`;
@@ -247,29 +248,69 @@ async function wikiSectionZero(
   }
 }
 
-/** 從第 0 節 wikitext 只留跟發行日期有關的行（資訊框的發行日＋導言提到的日期）。 */
+/** 從第 0 節 wikitext 只留跟發行日期有關的行（資訊框的發行日＋導言提到的日期），以及最新作的名字（latest release version 行本身沒有年份，日期篩選會把它丟掉，所以另外保留）。 */
 function pickWikiDateLines(wikitext: string, lang: "zh" | "en"): string {
   const dateRe = /20\d\d/;
   const keyRe =
     lang === "zh" ? /發行|發售|上市|release/i : /released|release date/i;
+  const versionRe = /latest release/i;
+  const clean = (l: string) =>
+    l
+      .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, "$2")
+      .replace(/\[\[([^\]]+)\]\]/g, "$1")
+      .replace(/\{\{[^}]*\}\}/g, "")
+      .replace(/<[^>]*>/g, "")
+      .trim();
   const lines = wikitext
     .split("\n")
-    .map((l) =>
-      l
-        .replace(/\{\{[^}]*\}\}/g, "")
-        .replace(/<[^>]*>/g, "")
-        .trim()
+    .map(clean)
+    .filter(
+      (l) =>
+        l.length > 0 &&
+        (versionRe.test(l) || (dateRe.test(l) && keyRe.test(l)))
     )
-    .filter((l) => l.length > 0 && dateRe.test(l) && keyRe.test(l))
     .map((l) => (l.length > 200 ? l.slice(0, 200) : l));
   return lines.slice(0, 6).join("\n").slice(0, 1500);
 }
 
-interface WikiInfo {
+/** 抓條目的代表圖（通常是資訊框的封面）：有獨立遊戲條目時是封面，系列條目時是系列標誌；還沒上傳圖片的新作會回 null。 */
+async function wikiPageImage(
+  title: string,
+  lang: "zh" | "en"
+): Promise<string | null> {
+  try {
+    const url = `${wikiApiBase(lang)}?action=query&format=json&prop=pageimages&piprop=thumbnail&pithumbsize=600&titles=${encodeURIComponent(title)}`;
+    const res = await fetch(url, {
+      headers: { "User-Agent": WIKI_UA },
+      signal: AbortSignal.timeout(WIKI_TIMEOUT_MS),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      query?: { pages?: Record<string, { thumbnail?: { source?: string } }> };
+    };
+    const page = Object.values(data?.query?.pages ?? {})[0];
+    const src = page?.thumbnail?.source;
+    if (typeof src !== "string" || !src) return null;
+    return src.split("?")[0];
+  } catch {
+    return null;
+  }
+}
+
+/** 從 wikitext 的 latest release version 欄位取出最新作的條目名（系列頁才有）。 */
+function latestReleaseTitle(wikitext: string): string | null {
+  const m = wikitext.match(
+    /\|\s*latest release version\s*=\s*\[\[([^\]|]+)/i
+  );
+  return m ? m[1].trim() : null;
+}
+
+export interface WikiInfo {
   name: string;
   title: string;
   lang: "zh" | "en";
   text: string;
+  image: string | null;
   url: string;
 }
 
@@ -283,11 +324,19 @@ async function fetchWikiForNames(names: string[]): Promise<WikiInfo[]> {
         if (!wikitext) continue;
         const text = pickWikiDateLines(wikitext, lang);
         if (!text) continue;
+        // 圖片優先抓最新作的獨立條目封面（有的話），沒有才退回這頁的代表圖。
+        let image: string | null = null;
+        const versionTitle = latestReleaseTitle(wikitext);
+        if (versionTitle && versionTitle !== title) {
+          image = await wikiPageImage(versionTitle, lang);
+        }
+        if (!image) image = await wikiPageImage(title, lang);
         return {
           name,
           title,
           lang,
           text,
+          image,
           url:
             lang === "zh"
               ? `https://zh.wikipedia.org/wiki/${encodeURIComponent(title)}`
@@ -407,5 +456,5 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  return NextResponse.json({ ok: true, answer, games });
+  return NextResponse.json({ ok: true, answer, games, wiki });
 }
