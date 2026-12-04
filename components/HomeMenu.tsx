@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { createSupabaseBrowserClient } from "@/lib/supabase-client";
 import { InstallHint, useInstallApp } from "./InstallAppButton";
+import CoverImage from "./CoverImage";
 
 /** /home 首頁斜切抽屜選單（2026-11-23 shawn 定；順序 2026-12-04 shawn 定）。
  *  左邊是斜切品牌板（SGS logo＋標語），右邊是六個選單，順序：
@@ -212,7 +213,7 @@ function PreviewTiles({ items }: { items: HomePreviewItem[] }) {
         const inner = (
           <>
             <span className="home-preview-thumb">
-              <img src={item.image} alt={item.title} loading="lazy" />
+              <CoverImage src={item.image} alt={item.title} loading="lazy" />
               {item.badge ? <span className="home-preview-badge">{item.badge}</span> : null}
               <span className="home-preview-source">{item.source}</span>
             </span>
