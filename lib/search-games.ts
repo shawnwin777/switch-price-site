@@ -90,6 +90,35 @@ return s
 .replace(/[\s\-_·•・！!？?。.,，、：:；;「」『』（）()［］\[\]《》〈〉"“”'‘’]/g, "");
 }
 
+/** 容錯比對（2026-12-04）：「卡比之星」這類順序顛倒／多字的打法，
+ *  子字串查不到——「星之卡比」明明在庫裡，卻回找不到。標題含查詢
+ *  的每一個字就算（不限順序）；只當子字串比對完全沒結果時的退路，
+ *  不影響正常查到的排序。單字查詢不退路（跟子字串一樣）。 */
+function fuzzyCharsMatch(title: string, q: string): boolean {
+  const t = normalizeTitle(title);
+  const chars = [...normalizeTitle(q)].filter(
+    (ch) =>
+      /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/.test(ch) ||
+      /[a-z0-9]/.test(ch)
+  );
+  if (chars.length < 2) return false;
+  return chars.every((ch) => t.includes(ch));
+}
+
+/** Switch 容錯退路用的字元清單（跟 fuzzyCharsMatch 同一套字，
+ *  去重；PostgREST 的 ilike 只能吃安全字元，標點一律去掉）。 */
+function fuzzyChars(q: string): string[] {
+  return [
+    ...new Set(
+      [...normalizeTitle(q)].filter(
+        (ch) =>
+          /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/.test(ch) ||
+          /[a-z0-9]/.test(ch)
+      )
+    ),
+  ];
+}
+
 function parseTwdAmount(text: string | null | undefined): number | null {
 if (!text) return null;
 // "NT$ 1,790.00" → 1790；"免費" → 0 另外處理，這裡只認數字。
@@ -105,14 +134,31 @@ q: string,
 limit: number
 ): Promise<SearchResultItem[]> {
 const db = createPublicClient();
-const { data: games, error} = await db
+let { data: games, error} = await db
 .from("games")
 .select("id, slug, title_zh, title_en, platform, historical_low_twd")
 .or(`title_zh.ilike.%${q}%,title_en.ilike.%${q}%`)
 .eq("is_unnamed", false)
 .limit(limit);
 if (error) throw new Error(`games 查詢失敗：${error.message}`);
-if (!games || games.length === 0) return [];
+if (!games || games.length === 0) {
+  // 容錯退路（2026-12-04）：「卡比之星」查不到「星之卡比」——
+  // 子字串比對不到顛倒的詞序。改查「標題含查詢的每一個字」
+  //（title_zh 或 title_en 任一欄位內全部命中），不限順序。
+  const chars = fuzzyChars(q);
+  if (chars.length < 2) return [];
+  const andZh = chars.map((c) => `title_zh.ilike.%${c}%`).join(",");
+  const andEn = chars.map((c) => `title_en.ilike.%${c}%`).join(",");
+  const { data: fuzzyGames, error: fuzzyError } = await db
+    .from("games")
+    .select("id, slug, title_zh, title_en, platform, historical_low_twd")
+    .or(`and(${andZh}),and(${andEn})`)
+    .eq("is_unnamed", false)
+    .limit(limit);
+  if (fuzzyError) throw new Error(`games 容錯查詢失敗：${fuzzyError.message}`);
+  if (!fuzzyGames || fuzzyGames.length === 0) return [];
+  games = fuzzyGames;
+}
 const ids = games.map((g) => g.id as string);
 const { data: prices, error: priceError} = await db
 .from("prices")
@@ -245,9 +291,14 @@ const rows = parseSteamSearchRows(data.results_html?? "");
 // 中文關鍵字時用標題包含過濾掉湊數列；英文關鍵字時標題是中文、
 // 比對不到，改信 Steam 的相關度排序、直接取前 N 款。
 const hasCjk = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/.test(q);
-const filtered = hasCjk
+let filtered = hasCjk
 ? rows.filter((r) => normalizeTitle(r.title).includes(normalizeTitle(q)))
 : rows;
+// 容錯退路（2026-12-04）：中文關鍵字子字串比對不到時（例如顛倒
+// 的詞序），改用逐字包含再試一次。
+if (hasCjk && filtered.length === 0) {
+  filtered = rows.filter((r) => fuzzyCharsMatch(r.title, q));
+}
 return filtered.slice(0, limit).map((r): SearchResultItem => {
 const price = r.final;
 const original = r.original?? price;
@@ -319,9 +370,14 @@ platformLabel: (it: DealsCarouselItem) => string,
 urlOf: (it: DealsCarouselItem) => string
 ): SearchResultItem[] {
 const needle = normalizeTitle(q);
-const matched = items.filter((it) =>
+let matched = items.filter((it) =>
 normalizeTitle(it.title).includes(needle)
 );
+// 容錯退路（2026-12-04）：子字串完全沒命中時，改用逐字包含
+//（不限順序，例如「卡比之星」對「星之卡比」）。
+if (matched.length === 0) {
+  matched = items.filter((it) => fuzzyCharsMatch(it.title, q));
+}
 // 折扣大→小（特價清單本來就照折扣排，這裡再排一次保序）。
 matched.sort((a, b) => {
 const da = parseBadgeDiscount(a.badge)?? 0;
@@ -503,23 +559,38 @@ const data = await getCachedFreeGames();
 const needle = normalizeTitle(q);
 // q 為空時 match 全過（normalizeTitle("").includes 永遠 true），
 // 所以 platform=free 不帶 q 就是整份免費清單。
-const match = (it: DealsCarouselItem) =>
+const subMatch = (it: DealsCarouselItem) =>
 normalizeTitle(it.title).includes(needle);
 // 本體排前面、DLC 排後面；同類按截止日近→遠（sortKey＝截止日毫秒）。
 const byDeadline = (a: DealsCarouselItem, b: DealsCarouselItem) =>
 a.sortKey - b.sortKey;
-const currentGames = data.current
-.filter((it) => match(it) && freeKindOf(it) === "game")
-.sort(byDeadline);
-const currentDlcs = data.current
-.filter((it) => match(it) && freeKindOf(it) === "dlc")
-.sort(byDeadline);
-const upcomingGames = data.upcoming
-.filter((it) => match(it) && freeKindOf(it) === "game")
-.sort(byDeadline);
-const upcomingDlcs = data.upcoming
-.filter((it) => match(it) && freeKindOf(it) === "dlc")
-.sort(byDeadline);
+// 容錯退路（2026-12-04）：子字串完全沒命中時，改用逐字包含
+//（不限順序），四個清單一起重算。
+const buildLists = (match: (it: DealsCarouselItem) => boolean) => ({
+  currentGames: data.current
+    .filter((it) => match(it) && freeKindOf(it) === "game")
+    .sort(byDeadline),
+  currentDlcs: data.current
+    .filter((it) => match(it) && freeKindOf(it) === "dlc")
+    .sort(byDeadline),
+  upcomingGames: data.upcoming
+    .filter((it) => match(it) && freeKindOf(it) === "game")
+    .sort(byDeadline),
+  upcomingDlcs: data.upcoming
+    .filter((it) => match(it) && freeKindOf(it) === "dlc")
+    .sort(byDeadline),
+});
+let lists = buildLists(subMatch);
+if (
+  lists.currentGames.length +
+    lists.currentDlcs.length +
+    lists.upcomingGames.length +
+    lists.upcomingDlcs.length ===
+  0
+) {
+  lists = buildLists((it) => fuzzyCharsMatch(it.title, q));
+}
+const { currentGames, currentDlcs, upcomingGames, upcomingDlcs } = lists;
 return [
 ...currentGames.map((it) => mapFreeItem(it, false)),
 ...currentDlcs.map((it) => mapFreeItem(it, false)),

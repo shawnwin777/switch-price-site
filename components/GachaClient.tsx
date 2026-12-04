@@ -311,7 +311,7 @@ export default function GachaClient({ showAdult }: { showAdult: boolean }) {
             checked={adult}
             onChange={(e) => changeAdult(e.target.checked)}
           />
-          顯示色情遊戲（18+）
+          顯示成人內容（18+）
         </label>
       </div>
 

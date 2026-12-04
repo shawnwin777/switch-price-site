@@ -6,6 +6,7 @@ import SearchPanel from "@/components/SearchPanel";
 import AiAskPanel from "@/components/AiAskPanel";
 import ShortsCarousel from "@/components/ShortsCarousel";
 import { getCachedShorts } from "@/lib/cached-data";
+import type { ShortsVideo } from "@/lib/youtube-shorts";
 import { ADULT_COOKIE_NAME, isShowAdultCookieValue } from "@/lib/adult-filter";
 
 export const metadata: Metadata = {
@@ -37,9 +38,10 @@ export default async function GachaPage({
   const showAdult = isShowAdultCookieValue(
     cookies().get(ADULT_COOKIE_NAME)?.value
   );
-  // YT Shorts 輪播（2026-12-04）：頻道公開 RSS、每小時快取；抓不到回空陣列，
-  // ShortsCarousel 會安靜隱藏整個區塊。
-  const shorts = await getCachedShorts();
+  // YT Shorts 輪播（2026-12-04）：頻道公開 RSS、每小時快取；抓不到
+  // 就拋錯（getCachedShorts 不快取空結果），這裡接住、輪播安靜隱藏，
+  // 整頁照常顯示，不讓 RSS 失敗拖垮 /gacha。
+  const shorts = await getCachedShorts().catch((): ShortsVideo[] => []);
   const searchHref = q
     ? `/gacha?tab=search&q=${encodeURIComponent(q)}`
     : "/gacha?tab=search";

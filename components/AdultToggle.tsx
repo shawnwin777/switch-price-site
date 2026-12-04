@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ADULT_COOKIE_NAME } from "@/lib/adult-filter";
 
-/** 列表頁共用的「顯示色情遊戲（18+）」勾選框。
+/** 列表頁共用的「顯示成人內容（18+）」勾選框。
  *
  *  狀態存在 cookie（`sgs_show_adult=1`，一年有效）——伺服器端列表
  *  是 Server Component，localStorage 讀不到，必須用 cookie 才能
@@ -15,7 +15,7 @@ import { ADULT_COOKIE_NAME } from "@/lib/adult-filter";
  *  勾選框寫在 GachaClient 裡（直接帶 adult 參數，不用整頁重整）。 */
 export default function AdultToggle({
   showAdult,
-  label = "顯示色情遊戲（18+）",
+  label = "顯示成人內容（18+）",
 }: {
   /** 伺服器端從 cookie 讀到的初始狀態。 */
   showAdult: boolean;

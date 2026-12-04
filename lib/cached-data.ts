@@ -338,12 +338,20 @@ export const getCachedFreeGames = unstable_cache(
 
 /** YouTube Shorts 輪播（/gacha 標題正下方，2026-12-04 shawn 決定）：
  *  頻道公開 RSS，不用金鑰、不用額度，每小時更新一次。
- *  抓取失敗回空陣列（/gacha 安靜隱藏整個區塊，不拖垮整頁）。 */
+ *  2026-12-04 上午輪播突然消失：RSS 抓取失敗一次，空陣列被快取
+ *  了一小時（空結果中毒，跟 2026-11-23 的 TW,HK／PS Plus 同一類
+ *  問題）。改成跟 PS Plus 同一套做法：0 支就拋錯、不快取空結果，
+ *  下次請求立刻重抓；/gacha 那邊接住錯誤、照樣顯示整頁（見
+ *  app/gacha/page.tsx）。key 從 v1 換成 v2，舊的空快取直接作廢。 */
 export const getCachedShorts = unstable_cache(
   async (): Promise<ShortsVideo[]> => {
-    return fetchYoutubeShorts().catch(() => [] as ShortsVideo[]);
+    const videos = await fetchYoutubeShorts();
+    if (videos.length === 0) {
+      throw new Error("YouTube Shorts 抓取失敗（回傳 0 支，不快取空結果）");
+    }
+    return videos;
   },
-  ["youtube-shorts-v1"],
+  ["youtube-shorts-v2"],
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["youtube-shorts"] }
 );
 
