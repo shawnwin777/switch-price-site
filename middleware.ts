@@ -1,12 +1,34 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { supabaseAnonKey, supabaseUrl } from "./lib/supabase-env";
+import slugRedirects from "./data/slug-redirects.json";
+
+// 被刪遊戲的 301 轉址（2026-12-04 合併 v4：52,068 → 49,294，刪 2,774 列）。
+// 對照表 data/slug-redirects.json（舊 slug → 保留列 slug，6,502 筆，
+// 由 merge v4 的 merge_map＋線上資料重建；見該檔 _meta 說明）。
+// 只有 /games/<slug> 且 slug 在表內才轉址；其他路徑不受影響。
+function getSlugRedirect(pathname: string): string | null {
+  if (!pathname.startsWith("/games/")) return null;
+  const slug = pathname.slice("/games/".length).split("/")[0];
+  if (!slug) return null;
+  const target =
+    (slugRedirects as { redirects?: Record<string, string> }).redirects?.[
+      slug
+    ] ?? null;
+  return target ? `/games/${target}` : null;
+}
 
 // Supabase Auth session 刷新中介層（標準 @supabase/ssr 寫法）。
 // 每個請求都用 getUser() 刷新 session，確保登入狀態在 server component
 // 與 route handler 都讀得到；不做擋路（未登入也能看公開頁面，
 // 需要登入的操作由各 API 路由自己回 401，前端再導向 /login）。
 export async function middleware(request: NextRequest) {
+  // 被刪遊戲的舊網址先 301（不跑 auth，省一次往返）。
+  const redirectTarget = getSlugRedirect(request.nextUrl.pathname);
+  if (redirectTarget) {
+    return NextResponse.redirect(new URL(redirectTarget, request.url), 301);
+  }
+
   const supabaseResponse = NextResponse.next({ request });
 
   const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {
