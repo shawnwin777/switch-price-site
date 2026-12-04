@@ -6,7 +6,7 @@ import type { ShortsVideo } from "@/lib/youtube-shorts";
 /** YT Shorts 輪播（/gacha 標題正下方，2026-12-04 shawn 決定）：
  *  標題列點一下可收起／展開（預設展開），收起時只留標題列；
  *  橫向滑動卡片（直式 9:16，縮圖 i.ytimg.com、標題、日期）；
- *  手機一次 2 張半、桌機 5–6 張（見 app/globals.css .shorts-card）；
+ *  手機一次 2 張半、桌機 6–7 張（見 app/globals.css .shorts-card）；
  *  點卡片在站內 lightbox 播 YouTube 影片，不跳離本站。
  *  videos 為空時整個區塊不渲染（RSS 抓不到就安靜隱藏）。 */
 

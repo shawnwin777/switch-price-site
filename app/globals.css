@@ -2938,6 +2938,10 @@ table.price-table {
  *  Steam 電腦白、PS 藍、Xbox 綠、免費黃；由 GachaClient 用 --pc／
  *  --pc-soft／--pc-glow 三個 CSS 變數帶進來，選中才亮色。 */
 .gacha-shell {
+  /* 2026-12-04 shawn：整頁都窄（Shorts 跟下半部扭蛋／查價都是），
+   * narrow 容器只有 560px，桌機兩邊留白太多；整頁放寬到 1200px，
+   * 跟 Shorts 區塊同寬，手機不受影響。 */
+  max-width: 1200px;
   background-image:
     linear-gradient(rgba(0, 240, 255, 0.035) 1px, transparent 1px),
     linear-gradient(90deg, rgba(0, 240, 255, 0.035) 1px, transparent 1px);
@@ -3136,8 +3140,8 @@ table.price-table {
 
 /* ---------- YT Shorts 輪播（/gacha 標題正下方，2026-12-04） ----------
  *  跟扭蛋頁同一套賽博風（深藍黑＋電光青＋斜切邊），不另起一套。
- *  卡片：手機一次 2 張半、桌機 5–6 張（桌機時區塊撐寬出 narrow 容器，
- *  最寬 1060px）；橫向滑動＋scroll-snap。 */
+ *  卡片：手機一次 2 張半、桌機 6–7 張（桌機時區塊撐寬出 narrow 容器，
+ *  最寬 1200px，跟整頁同寬）；橫向滑動＋scroll-snap。 */
 .shorts-section {
   background: rgba(13, 20, 48, 0.6);
   border: 1px solid var(--line);
@@ -3277,12 +3281,12 @@ table.price-table {
   padding: 4px 9px 9px;
 }
 
-/* 桌機：區塊撐寬出 narrow 容器（最寬 1060px），一次 5–6 張卡。 */
+/* 桌機：區塊撐寬出 narrow 容器（最寬 1200px，跟整頁同寬），一次 6–7 張卡。 */
 @media (min-width: 760px) {
   .shorts-section {
     margin-left: 50%;
     transform: translateX(-50%);
-    width: min(1060px, calc(100vw - 32px));
+    width: min(1200px, calc(100vw - 32px));
   }
 
   .shorts-card {
