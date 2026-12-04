@@ -423,7 +423,11 @@ export async function getCachedGamesPagePublic(
 
 /** 遊戲詳情公開資料（遊戲＋價格＋公開讚數／收藏數）。key 換 game-v2
  *  （2026-11-24）：Game 多了 screenshots 欄位，舊 key 的快取沒有它，
- *  換 key 讓畫廊立刻有截圖，不用等 1 小時舊快取過期。 */
+ *  換 key 讓畫廊立刻有截圖，不用等 1 小時舊快取過期。
+ *  2026-12-04：fetchGamePublicCore 查詢失敗現在會拋錯（見 lib/data.ts），
+ *  拋錯不會被 unstable_cache 寫入，所以逾時不會把 null 鎖 1 小時害
+ *  詳情頁 404；頁面層接住拋錯顯示「資料載入失敗」（見
+ *  app/games/[slug]/page.tsx），跟 2026-12-01 排行榜同一套做法。 */
 export const getCachedGamePublic = unstable_cache(
   async (slug: string): Promise<GameWithPrices | null> =>
     fetchGamePublicCore(createPublicClient(), slug),

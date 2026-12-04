@@ -47,7 +47,9 @@ is_historical_low: boolean;
 url: string;
 /** 免費領取（免費遊戲來源才有）：price_twd=0、discount_pct=100 */
 is_free?: boolean;
-/** 免費遊戲的本體／DLC（免費來源才有；清單裡 DLC 居多） */
+/** 本體／DLC（查價排序用：本體優先、DLC／bundle 在後；沒填視為本體。
+ *  Switch 由 product_type 決定、Steam 由 category1 決定、
+ *  Xbox／PS 由特價清單的 kind 決定、免費由 freeKindOf 決定。 */
 kind?: "game" | "dlc";
 /** 免費狀態：now＝領取中、upcoming＝下週預告（免費來源才有） */
 free_status?: "now" | "upcoming";
@@ -139,8 +141,8 @@ limit: number
 const db = createPublicClient();
 let { data: games, error} = await db
 .from("games")
-.select("id, slug, title_zh, title_en, platform, historical_low_twd")
-.or(`title_zh.ilike.%${q}%,title_en.ilike.%${q}%`)
+.select("id, slug, title_zh, title_en, title_ja, product_type, platform, historical_low_twd")
+.or(`title_zh.ilike.%${q}%,title_en.ilike.%${q}%,title_ja.ilike.%${q}%`)
 .eq("is_unnamed", false)
 .limit(limit);
 if (error) throw new Error(`games 查詢失敗：${error.message}`);
@@ -152,10 +154,11 @@ if (!games || games.length === 0) {
   if (chars.length < 2) return [];
   const andZh = chars.map((c) => `title_zh.ilike.%${c}%`).join(",");
   const andEn = chars.map((c) => `title_en.ilike.%${c}%`).join(",");
+  const andJa = chars.map((c) => `title_ja.ilike.%${c}%`).join(",");
   const { data: fuzzyGames, error: fuzzyError } = await db
     .from("games")
-    .select("id, slug, title_zh, title_en, platform, historical_low_twd")
-    .or(`and(${andZh}),and(${andEn})`)
+    .select("id, slug, title_zh, title_en, title_ja, product_type, platform, historical_low_twd")
+    .or(`and(${andZh}),and(${andEn}),and(${andJa})`)
     .eq("is_unnamed", false)
     .limit(limit);
   if (fuzzyError) throw new Error(`games 容錯查詢失敗：${fuzzyError.message}`);
@@ -206,6 +209,12 @@ platform_label:
 g.platform === "Switch 2"? "Switch 2": "Switch",
 title: (g.title_zh as string)?? "",
 title_en: (g.title_en as string)?? null,
+// 本體優先排序用：product_type=dlc／bundle 算 DLC，其餘（含 NULL）算本體。
+kind:
+  (g.product_type as string) === "dlc" ||
+  (g.product_type as string) === "bundle"
+    ? "dlc"
+    : "game",
 price_twd: price,
 original_twd: original,
 discount_pct: discount,
@@ -280,27 +289,37 @@ async function searchSteam(
 q: string,
 limit: number
 ): Promise<SearchResultItem[]> {
+const hasCjk = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/.test(q);
+// 本體（category1=998）與 DLC（category1=21）分開查，才能正確分出
+// 本體／DLC（查價排序要本體優先；單一搜尋的列結構沒有類型欄位）。
+// 做法跟 lib/deals-carousel.ts 抓 Steam 特價同一套，兩條平行查。
+const fetchKind = async (category1: 998 | 21): Promise<SteamRow[]> => {
 const url =
 `${STEAM_SEARCH_URL}&sort_by=_ASC&start=0&count=25` +
-`&term=${encodeURIComponent(q)}`;
+`&term=${encodeURIComponent(q)}&category1=${category1}`;
 const res = await fetch(url, {
 headers: { Accept: "application/json", "User-Agent": STEAM_USER_AGENT},
 signal: AbortSignal.timeout(STEAM_TIMEOUT_MS),
 });
 if (!res.ok) throw new Error(`Steam 搜尋 HTTP ${res.status}`);
 const data = (await res.json()) as { results_html?: string};
-const rows = parseSteamSearchRows(data.results_html?? "");
+return parseSteamSearchRows(data.results_html?? "");
+};
+const [gameRows, dlcRows] = await Promise.all([
+fetchKind(998),
+fetchKind(21),
+]);
+const toItems = (rows: SteamRow[], kind: "game" | "dlc"): SearchResultItem[] => {
 // Steam 查不到時會回不相關的湊數結果（例如亂打一串字也回兩款遊戲），
 // 中文關鍵字時用標題包含過濾掉湊數列；英文關鍵字時標題是中文、
 // 比對不到，改信 Steam 的相關度排序、直接取前 N 款。
-const hasCjk = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/.test(q);
 let filtered = hasCjk
 ? rows.filter((r) => normalizeTitle(r.title).includes(normalizeTitle(q)))
 : rows;
 // 容錯退路（2026-12-04）：中文關鍵字子字串比對不到時（例如顛倒
 // 的詞序），改用逐字包含再試一次。
 if (hasCjk && filtered.length === 0) {
-  filtered = rows.filter((r) => fuzzyCharsMatch(r.title, q));
+filtered = rows.filter((r) => fuzzyCharsMatch(r.title, q));
 }
 return filtered.slice(0, limit).map((r): SearchResultItem => {
 const price = r.final;
@@ -320,8 +339,11 @@ country: "TW",
 is_historical_low: false,
 cover_url: `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${r.appId}/header.jpg`,
 url: `https://store.steampowered.com/app/${r.appId}/`,
+kind,
 };
 });
+};
+return [...toItems(gameRows, "game"), ...toItems(dlcRows, "dlc")];
 }
 
 // ---------------------------------------------------------------------------
@@ -401,6 +423,8 @@ platform,
 platform_label: platformLabel(it),
 title: it.title,
 title_en: null,
+// 特價清單的 kind 有填就沿用（dlc），沒填視為本體（查價排序用）。
+kind: it.kind === "dlc" ? "dlc" : "game",
 price_twd: price,
 original_twd: original,
 discount_pct: d,
@@ -609,7 +633,7 @@ return [
 // 五平台一次查完（給 /api/search 與 /api/ai-ask 共用）：
 // onlyPlatform=null 查全部；指定平台時其餘在 sources 標 skipped。
 // 單一來源失敗不拖垮整體（allSettled＋個別逾時，失敗的標 error）。
-// 結果照折扣大→小、同折扣價格低→高排序。
+// 結果照本體優先（DLC／bundle 在後）、同類型內價格低→高排序。
 // ---------------------------------------------------------------------------
 export async function searchGames(
   q: string,
@@ -666,11 +690,15 @@ export async function searchGames(
     }
   });
 
-  // 折扣大→小（特價優先），同折扣按價格低→高。
+  // 本體優先、再來 DLC／bundle（2026-12-04，shawn 決定：DLC 常把
+  // 本體擠掉，例如 JOJO Steam 本體排第 10 名、只顯示 5 筆時被切掉）。
+  // 同一類型內價格低→高；同價時折扣大→小。kind 沒填視為本體。
+  const isBase = (it: SearchResultItem) => it.kind !== "dlc";
   results.sort(
     (a, b) =>
-      (b.discount_pct ?? 0) - (a.discount_pct ?? 0) ||
-      (a.price_twd ?? Infinity) - (b.price_twd ?? Infinity)
+      Number(isBase(b)) - Number(isBase(a)) ||
+      (a.price_twd ?? Infinity) - (b.price_twd ?? Infinity) ||
+      (b.discount_pct ?? 0) - (a.discount_pct ?? 0)
   );
 
   return { results, sources };

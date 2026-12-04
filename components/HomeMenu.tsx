@@ -6,11 +6,13 @@ import Link from "next/link";
 import { createSupabaseBrowserClient } from "@/lib/supabase-client";
 import { InstallHint, useInstallApp } from "./InstallAppButton";
 import CoverImage from "./CoverImage";
+import type { ShortsVideo } from "@/lib/youtube-shorts";
 
 /** /home 首頁斜切抽屜選單（2026-11-23 shawn 定；順序 2026-12-04 shawn 定）。
  *  左邊是斜切品牌板（SGS logo＋標語），右邊是六個選單，順序：
- *  今天玩什麼？ → /gacha（第一格，遊戲扭蛋＋查價，沒有預覽、不開抽屜，
- *  點了直接進頁面）、SWITCH → /switch-price、PC GAMES → /deals、
+ *  今天玩什麼？ → /gacha（第一格，遊戲扭蛋＋查價；滑過去／點按展開
+ *  抽屜預覽：最新 4 支 YT Shorts 2x2，點縮圖站內 lightbox 播放，
+ *  點選單本身直接進 /gacha）、SWITCH → /switch-price、PC GAMES → /deals、
  *  GAMING CONSOLE → /console、會員登入 → /login?next=/home（第五格，
  *  關於我正上方；首頁不顯示上方導覽列，登入入口在這裡，點了直接進
  *  登入頁、不開抽屜，2026-11-25 shawn：抽屜裡的「前往登入」不好按）、
@@ -47,6 +49,8 @@ export interface HomePreviews {
   switch: HomePreviewItem[];
   pc: HomePreviewItem[];
   console: HomePreviewItem[];
+  /** 今天玩什麼？預覽：最新 4 支 YT Shorts（抓不到時為空陣列，顯示佔位）。 */
+  gachaShorts: ShortsVideo[];
 }
 
 /** PWA 安裝入口（2026-12-04 shawn 決定：首頁選單最後一格「安裝 App」，
@@ -241,6 +245,57 @@ function PreviewTiles({ items }: { items: HomePreviewItem[] }) {
   );
 }
 
+/** 今天玩什麼？預覽：最新 4 支 YT Shorts，2x2（左上、右上、左下、右下）。
+ *  直式 9:16 縮圖（i.ytimg.com，跟 /gacha 輪播同一張圖），點縮圖站內
+ *  lightbox 播放（onPlay 回傳給 HomeMenu 開 lightbox，不跳離首頁）。
+ *  抓不到 Shorts 時顯示佔位（跟其他預覽同一套 shimmer），不讓首頁壞掉。 */
+function GachaShortsPreview({
+  videos,
+  onPlay,
+}: {
+  videos: ShortsVideo[];
+  onPlay: (v: ShortsVideo) => void;
+}) {
+  if (videos.length === 0) {
+    return (
+      <div className="home-preview-empty">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="home-preview-tile home-preview-tile-empty" aria-hidden="true">
+            <span className="home-preview-tile-shimmer" />
+            <span className="home-preview-tile-text">預覽準備中…</span>
+          </div>
+        ))}
+      </div>
+    );
+  }
+  return (
+    <div className="home-shorts-grid" role="list" aria-label="最新 Shorts 預覽">
+      {videos.map((v) => (
+        <button
+          key={v.id}
+          type="button"
+          role="listitem"
+          className="home-shorts-tile"
+          onClick={() => onPlay(v)}
+          aria-label={`播放：${v.title}`}
+        >
+          <span className="shorts-thumb">
+            <img
+              src={`https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`}
+              alt={v.title}
+              loading="lazy"
+            />
+            <span className="shorts-card-play" aria-hidden="true">
+              ▶
+            </span>
+          </span>
+          <span className="home-shorts-title">{v.title}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function AboutPreview() {
   return (
     <div className="home-about-preview">
@@ -404,6 +459,8 @@ function AboutPreview() {
 export default function HomeMenu({ previews }: { previews: HomePreviews }) {
   const [active, setActive] = useState<MenuKey | null>(null);
   const [loggedIn, setLoggedIn] = useState(false);
+  /** 今天玩什麼？預覽 Shorts 的站內 lightbox（跟 /gacha 輪播同一套）。 */
+  const [playing, setPlaying] = useState<ShortsVideo | null>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // PWA 安裝（2026-12-04）：共用 useInstallApp（beforeinstallprompt 存起來，
   // 點了再 prompt()；裝好後把「安裝 App」這一格隱藏；沒提示就顯示操作說明）。
@@ -421,6 +478,16 @@ export default function HomeMenu({ previews }: { previews: HomePreviews }) {
     );
     return () => subscription.unsubscribe();
   }, []);
+
+  // Shorts lightbox 開著時按 Esc 關閉（跟 /gacha 的 ShortsCarousel 同一套）。
+  useEffect(() => {
+    if (!playing) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPlaying(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [playing]);
 
   const cancelClose = () => {
     if (closeTimer.current) {
@@ -446,11 +513,11 @@ export default function HomeMenu({ previews }: { previews: HomePreviews }) {
 
   /** 觸控裝置點連結：第一次點先展開預覽、留在本頁，
    *  已經展開時再點才真的進連結；手機寬度不攔截、直接進連結，
-   *  桌機 hover 不受影響。會員登入、今天玩什麼？不攔截：點了直接進連結。 */
+   *  桌機 hover 不受影響。會員登入不攔截：點了直接進連結。
+   *  今天玩什麼？也攔截（第一下展開 Shorts 預覽，第二下才進 /gacha）。 */
   const handleLinkClick = (key: MenuKey, e: MouseEvent) => {
     if (
       key !== "login" &&
-      key !== "gacha" &&
       typeof window !== "undefined" &&
       window.matchMedia("(hover: none)").matches &&
       !isMobileWidth()
@@ -481,6 +548,12 @@ export default function HomeMenu({ previews }: { previews: HomePreviews }) {
         >
           {active === "about" ? (
             <AboutPreview key="about" />
+          ) : active === "gacha" ? (
+            <GachaShortsPreview
+              key="gacha"
+              videos={previews.gachaShorts}
+              onPlay={setPlaying}
+            />
           ) : active ? (
             <PreviewTiles key={active} items={previewItems} />
           ) : null}
@@ -525,16 +598,17 @@ export default function HomeMenu({ previews }: { previews: HomePreviews }) {
           );
           const common = {
             className: `home-menu-item${isActive ? " is-active" : ""}`,
-            /* 會員登入、今天玩什麼？不開抽屜：hover／focus 也不展開預覽，
-             * 點了直接進連結。手機寬度不展開預覽：點按時 hover／focus 的合成事件
+            /* 會員登入不開抽屜：hover／focus 也不展開預覽，點了直接進連結。
+             * 手機寬度不展開預覽：點按時 hover／focus 的合成事件
              * 也不要先把預覽展開、把頁面拉長。
              * 關於我現在是連到 /about 的連結（2026-11-26），跟其他選項一樣
-             * 滑過去就展開預覽、點了進頁面，不再是開關面板的按鈕。 */
+             * 滑過去就展開預覽、點了進頁面，不再是開關面板的按鈕。
+             * 今天玩什麼？滑過去展開 Shorts 預覽（2026-12-04），點了進 /gacha。 */
             onMouseEnter: () => {
-              if (item.key !== "login" && item.key !== "gacha" && !isMobileWidth()) open(item.key);
+              if (item.key !== "login" && !isMobileWidth()) open(item.key);
             },
             onFocus: () => {
-              if (item.key !== "login" && item.key !== "gacha" && !isMobileWidth()) open(item.key);
+              if (item.key !== "login" && !isMobileWidth()) open(item.key);
             },
           };
           return (
@@ -588,6 +662,39 @@ export default function HomeMenu({ previews }: { previews: HomePreviews }) {
           </>
         )}
       </nav>
+
+      {/* 今天玩什麼？預覽 Shorts 的站內 lightbox（跟 /gacha 輪播同一套樣式）：
+       * 點背景／✕／Esc 關閉，播完留在首頁。 */}
+      {playing && (
+        <div
+          className="shorts-lightbox"
+          role="dialog"
+          aria-modal="true"
+          aria-label={playing.title}
+          onClick={() => setPlaying(null)}
+        >
+          <div
+            className="shorts-lightbox-frame"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              className="shorts-lightbox-close"
+              onClick={() => setPlaying(null)}
+              aria-label="關閉影片"
+            >
+              ✕
+            </button>
+            <iframe
+              src={`https://www.youtube-nocookie.com/embed/${playing.id}?autoplay=1&rel=0`}
+              title={playing.title}
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+              allowFullScreen
+            />
+            <p className="shorts-lightbox-title">{playing.title}</p>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

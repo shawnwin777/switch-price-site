@@ -156,7 +156,7 @@ export const UPCOMING_PAGE_SIZE = 100;
 
 /** games / games_with_price_stats 查詢時明確選取的遊戲欄位（不含統計欄位）。 */
 const GAME_COLUMNS =
-  "id,slug,title_zh,title_en,genre,publisher,platform,product_type,has_demo,cover_url,youtube_id,title_id,historical_low_twd,is_manual,name_source,created_by,created_at";
+  "id,slug,title_zh,title_en,title_ja,genre,publisher,platform,product_type,has_demo,cover_url,youtube_id,title_id,historical_low_twd,is_manual,name_source,created_by,created_at";
 
 export type HomeSortKey =
   | "deals"
@@ -964,10 +964,16 @@ export async function fetchGamePublicCore(
     .select("*")
     .eq("slug", slug)
     .maybeSingle();
-  if (error || !game) {
-    if (error) console.warn("[data] game 讀取失敗：", error.message);
-    return null;
+  // 2026-12-04：查詢失敗（逾時等）要拋錯、不能回 null——回 null 會被
+  // getCachedGamePublic 的 unstable_cache 當成「遊戲不存在」鎖 1 小時，
+  // 之後同一款遊戲都 404（跟 2026-12-01 排行榜被逾時毒成 [] 同一類
+  // bug；當時修 getRanking 也是改拋錯）。拋錯不會被快取，下次重查。
+  // 只有真的查無此遊戲（無 error、無資料）才回 null（正常 404）。
+  if (error) {
+    console.warn("[data] game 讀取失敗：", error.message);
+    throw new Error("遊戲讀取失敗：" + error.message);
   }
+  if (!game) return null;
   const { data: prices } = await db
     .from("prices")
     .select("*")

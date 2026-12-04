@@ -2,12 +2,14 @@ import {
   getCachedDealsPage,
   getCachedGamesPagePublic,
   getCachedPsDeals,
+  getCachedShorts,
   getCachedXboxConsoleDeals,
   getCachedXboxPcDeals,
 } from "@/lib/cached-data";
 import { isPriceOnSale } from "@/lib/data";
 import type { DealsCarouselItem } from "@/lib/deals-carousel";
 import { filterPornItems } from "@/lib/adult-filter";
+import type { ShortsVideo } from "@/lib/youtube-shorts";
 import HomeMenu, { type HomePreviewItem, type HomePreviews } from "@/components/HomeMenu";
 
 export const metadata = {
@@ -138,16 +140,26 @@ async function fetchConsolePreviews(): Promise<HomePreviewItem[]> {
   return [...xbox, ...psItems];
 }
 
+/** 今天玩什麼？預覽：最新 4 支 YT Shorts（2026-12-04 shawn 決定）。
+ *  抓不到（RSS 失敗／超時）回空陣列，該格顯示佔位、不拖垮首頁；
+ *  getCachedShorts 本身 0 支就拋錯、不快取空結果，下次重建再重抓。 */
+async function fetchGachaShorts(): Promise<ShortsVideo[]> {
+  const videos = await withTimeout(getCachedShorts(), 12000);
+  return (videos ?? []).slice(0, 4);
+}
+
 export default async function HomeLandingPage() {
-  const [switchItems, pcItems, consoleItems] = await Promise.all([
+  const [switchItems, pcItems, consoleItems, gachaShorts] = await Promise.all([
     fetchSwitchPreviews(),
     fetchPcPreviews(),
     fetchConsolePreviews(),
+    fetchGachaShorts(),
   ]);
   const previews: HomePreviews = {
     switch: switchItems,
     pc: pcItems,
     console: consoleItems,
+    gachaShorts,
   };
   return <HomeMenu previews={previews} />;
 }

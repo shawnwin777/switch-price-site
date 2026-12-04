@@ -734,6 +734,46 @@ label.field-label {
   padding: 10px;
 }
 
+/* 首頁「今天玩什麼？」預覽：最新 4 支 YT Shorts，2x2（左上、右上、左下、右下）。
+ * 直式 9:16 縮圖沿用 Shorts 輪播的 .shorts-thumb／.shorts-card-play；
+ * 固定 2 欄（手機 ≤520px 也不收成 1 欄，否則 4 張直式圖會疊太長）；
+ * 點縮圖站內 lightbox 播放（.shorts-lightbox，見 Shorts 輪播那節）。 */
+.home-shorts-grid {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.home-shorts-tile {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+  text-align: left;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.home-shorts-tile:hover {
+  border-color: var(--cyan);
+  transform: translateY(-2px);
+}
+
+.home-shorts-title {
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  display: -webkit-box;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.4;
+  overflow: hidden;
+  padding: 8px 9px 9px;
+}
+
 /* 關於我預覽：介紹文字＋三個社群圖標列。 */
 .home-about-preview {
   display: flex;

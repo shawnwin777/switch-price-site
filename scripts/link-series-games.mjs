@@ -39,9 +39,12 @@
  *   通用詞停用：CJK_GENERIC_STOP（ドローン／ウィッチ／マンハッタン／
  *     100ドア／スペース／ゾンビ／ドラゴン／オーバー／ハロウィン／
  *     フライ／オペレーション／キャット／フット／フォレスト／ミスター／
- *     エンジェル／キャッ）與 JUNK_KEYS（工具品牌／合輯線／Nintendo
- *     Switch 等）——這些字開頭的遊戲不算同系列。
- *   union-find：同一款遊戲的 zh／en／ja key 互連；只連
+ *     エンジェル／キャッ；2026-12-04 補 プロジェクト／グラビティ／
+ *     アルカナ）與 JUNK_KEYS（工具品牌／合輯線／Nintendo
+ *     Switch 等；2026-12-04 補 "once upon a"／"the last hero"）——
+ *     這些字開頭的遊戲不算同系列。別名排除 ALIAS_EXCLUDE
+ *     （2026-12-04 補：trails 別名排除 "trails and traces"）。
+ *     union-find：同一款遊戲的 zh／en／ja key 互連；只連
  *     product_type='game' 的具名列；editionBase 相同的配對跳過
  *     （同款重複列／另一代，edition 另外處理）；群組 rows > 100
  *     不產生（寶可夢正規系列 69 列，上限放 100 才不會跳過它）。
@@ -58,6 +61,14 @@
  *     Nostalgaia／Journey to the Unknown，共用 "the last hero"），
  *   1 群邊緣（SEGA Mega Drive Classics／NSO 版同線合輯）。
  *   已知殘留誤判極少且多為 2 款小群；發現誤連請回報補停用詞。
+ *   2026-12-04 補差後又發現 15 對誤判（已從補差 SQL 剔除）：
+ *     プロジェクト／グラビティ／アルカナ／トゥー（two）／once upon a／
+ *     trails 別名誤咬／SHINOBI 美術書誤分類——本次已補停用規則
+ *     （CJK_GENERIC_STOP＋JUNK_KEYS＋ALIAS_EXCLUDE），重跑不再產出；
+ *     The Last Hero 那對已寫入的連結另用 DELETE SQL 拆開
+ *     （series-relations-20261204-delete-last-hero.sql）；
+ *     SHINOBI 美術書 product_type 另用 UPDATE SQL 修正
+ *     （series-relations-20261204-fix-shinobi-artbook.sql）。
  *
  * 用法（在專案根目錄 ~/workspace/switch-price-site/ 執行）：
  *
@@ -322,6 +333,15 @@ for (const [canon, ...vars] of ALIASES) {
 }
 aliasList.sort((a, b) => b[0].length - a[0].length);
 
+// 別名排除（2026-12-04 補）：某個別名變體誤咬不相關遊戲時，在這裡列出
+// 排除標題前綴（norm 後形式）。只排除該標題，不動別名本身——
+// "Trails and Traces" 是尋物解謎遊戲，不是軌跡系列，但真正的軌跡系列
+// （Trails in the Sky／of Cold Steel／from Zero／to Azure／into Reverie
+// 等）仍要靠 'trails' 別名連在一起，所以不能把別名本身縮小，只能排除。
+const ALIAS_EXCLUDE = new Map([
+  ["trails", ["trails and traces"]],
+]);
+
 function aliasMatch(cleaned) {
   // 先試完整標題，再試剝掉開頭修飾詞（super／new super／new／the），
   // 讓 "Super Mario Party" 對到 mario-party 而不是 mario。
@@ -331,6 +351,9 @@ function aliasMatch(cleaned) {
   }
   for (const t of tries) {
     for (const [v, canon] of aliasList) {
+      // 排除標題（如 trails and traces）：不匹配該別名，繼續找其他變體
+      const excl = ALIAS_EXCLUDE.get(canon);
+      if (excl && excl.some((e) => t === e || t.startsWith(e + " "))) continue;
       if (t === v) return canon;
       if (t.startsWith(v + " ")) return canon;
       // 無空格接續：日韓標題常把系列名跟副標連寫（如 韓国ドローン飛行ツアー南楊州市）。
@@ -360,6 +383,13 @@ const JUNK_KEYS = new Set([
   "特別版",
   "pixel game maker series",
   "rpg maker",
+  // 通用片語開頭不是系列（2026-12-04 補）：Once Upon a Jester／
+  // Once Upon a Time on Halloween／Once Upon A KATAMARI 曾因共用
+  // "once upon a" 被誤併；The Last Hero of Nostalgaia／Journey to
+  // the Unknown 曾因共用 "the last hero" 被誤併（另見 DELETE SQL
+  // series-relations-20261204-delete-last-hero.sql 拆開已寫入的配對）。
+  "once upon a",
+  "the last hero",
 ]);
 // 通用 2 token 首字停用詞（ultimate battle、dark xx 等泛用詞；冠詞開頭的
 // 2 token 如 the mysterious 也不是系列）
@@ -380,10 +410,15 @@ const FIRST_TOKEN_STOP = new Set([
 ]);
 // 通用詞 CJK 停用：這些字開頭的遊戲不算同系列（地名／通用名詞／格式名／
 // 節日主題／動物等皆非系列；發現新的誤連時往這裡加）
+// 2026-12-04 補：プロジェクト（Project Highrise／Nimbus／Starship X
+//   ↔ Project Neon 誤併）、グラビティ（Gravity Heroes／Thrust／
+//   Trials／Rider ZERO 誤併）、アルカナ（Arcana Alchemia ↔ Arcana
+//   Famiglia 誤併）。
 const CJK_GENERIC_STOP = new Set([
   "ドローン", "ウィッチ", "マンハッタン", "100ドア", "スペース", "ゾンビ", "ドラゴン",
   "オーバー", "ハロウィン", "フライ", "オペレーション", "キャット", "フット",
   "フォレスト", "ミスター", "エンジェル", "キャッ",
+  "プロジェクト", "グラビティ", "アルカナ",
 ]);
 
 // 前綴索引：prefix -> Set<原始正規化標題>（去卷數「前」的標題，用來計 distinct 遊戲；
