@@ -6,6 +6,7 @@ import { demoLabel, productTypeLabel } from "@/lib/countries";
 import { formatTwd, isSaleEndingSoon, saleEndLabel } from "@/lib/format";
 import type { GameWithPrices } from "@/lib/types";
 import CollectionButton from "./CollectionButton";
+import CoverImage from "./CoverImage";
 
 export default function GameCard({
   game,
@@ -32,17 +33,11 @@ export default function GameCard({
   return (
     <article className="game-card">
       <Link href={`/games/${game.slug}`}>
-        <img
+        <CoverImage
           className="game-card-cover"
           src={game.cover_url ?? PLACEHOLDER_COVER}
           alt={game.title_zh}
           loading="lazy"
-          onError={(e) => {
-            const img = e.currentTarget;
-            if (img.src !== window.location.origin + PLACEHOLDER_COVER) {
-              img.src = PLACEHOLDER_COVER;
-            }
-          }}
         />
       </Link>
       <div className="game-card-body">

@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { formatTwd } from "@/lib/format";
 import type { RelatedGameGroups, RelatedGameItem } from "@/lib/types";
+import CoverImage from "./CoverImage";
 
 // 詳情頁「相關內容」區：各區價格區塊的上方。
 // 沒有任何相關內容時整個區不顯示（回傳 null）。
@@ -24,17 +25,11 @@ const SERIES_DISPLAY_MAX = 24;
 function RelatedCard({ item }: { item: RelatedGameItem }) {
   return (
     <Link className="related-card" href={`/games/${item.slug}`}>
-      <img
+      <CoverImage
         className="related-cover"
         src={item.cover_url ?? "/covers/placeholder.svg"}
         alt={item.title_zh}
         loading="lazy"
-        onError={(e) => {
-          const img = e.currentTarget;
-          if (!img.src.endsWith("/covers/placeholder.svg")) {
-            img.src = "/covers/placeholder.svg";
-          }
-        }}
       />
       <span className="related-card-body">
         {item.relation_type === "edition" && (

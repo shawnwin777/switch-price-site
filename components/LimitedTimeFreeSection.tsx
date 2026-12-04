@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { formatRaw, saleEndLabel } from "@/lib/format";
 import { PLACEHOLDER_COVER } from "@/lib/data";
+import CoverImage from "./CoverImage";
 
 /** 限時免費區塊（/switch-price 牆頂，2026-12-04 shawn 決定）：
  *  標題列點一下可收起／展開（預設展開，跟 /gacha 的 Shorts 輪播
@@ -71,7 +72,7 @@ export default function LimitedTimeFreeSection({
               aria-label={`${it.title}：限時免費至 ${saleEndLabel(it.saleEnd)}`}
             >
               <span className="ltf-thumb">
-                <img
+                <CoverImage
                   src={it.coverUrl || PLACEHOLDER_COVER}
                   alt={it.title}
                   loading="lazy"

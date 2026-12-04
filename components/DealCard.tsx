@@ -1,4 +1,5 @@
 import type { DealsCarouselItem } from "@/lib/deals-carousel";
+import CoverImage from "./CoverImage";
 
 const SOURCE_LABEL: Record<DealsCarouselItem["source"], string> = {
   steam: "Steam",
@@ -35,8 +36,7 @@ export default function DealCard({ item }: { item: DealsCarouselItem }) {
       rel="noopener noreferrer"
       aria-label={`${item.title}（${SOURCE_LABEL[item.source]}，另開新視窗前往商店）`}
     >
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
+      <CoverImage
         className="deals-card-img"
         src={item.image}
         alt={item.title}

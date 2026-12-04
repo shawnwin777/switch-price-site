@@ -13,6 +13,7 @@ import PurchaseButton from "./PurchaseButton";
 import LikeButton from "./LikeButton";
 import CommentsSection from "./CommentsSection";
 import RelatedGamesSection from "./RelatedGamesSection";
+import CoverImage from "./CoverImage";
 import CountrySettings from "./CountrySettings";
 
 const BLOCKED_KEY = "spc-blocked-countries";
@@ -286,7 +287,7 @@ export default function GameDetailClient({
                   : `放大看截圖 ${screenshotNo(carouselIndex)}`
               }
             >
-              <img
+              <CoverImage
                 className="cover-carousel-img"
                 src={carouselSlide.url}
                 alt={
@@ -294,7 +295,7 @@ export default function GameDetailClient({
                     ? game.title_zh
                     : `截圖 ${screenshotNo(carouselIndex)}`
                 }
-                onError={() => setCarouselImgFailed(true)}
+                onFinalError={() => setCarouselImgFailed(true)}
               />
             </button>
           ) : (
@@ -583,7 +584,7 @@ export default function GameDetailClient({
             ) : imgFailed ? (
               <p className="gallery-error">圖片載入失敗</p>
             ) : (
-              <img
+              <CoverImage
                 className="gallery-img"
                 src={currentSlide.url}
                 alt={
@@ -591,7 +592,7 @@ export default function GameDetailClient({
                     ? game.title_zh
                     : `截圖 ${screenshotNo(viewerIndex ?? 0)}`
                 }
-                onError={() => setImgFailed(true)}
+                onFinalError={() => setImgFailed(true)}
               />
             )}
             {slides.length > 1 && (

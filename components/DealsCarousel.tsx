@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DealsCarouselItem } from "@/lib/deals-carousel";
+import CoverImage from "./CoverImage";
 
 /** 自動輪播間隔（毫秒）。滑鼠停在輪播上時暫停。 */
 const AUTO_ADVANCE_MS = 5000;
@@ -67,8 +68,7 @@ export default function DealsCarousel({
           rel="noopener noreferrer"
           aria-label={`${item.title}（${item.source === "steam" ? "Steam" : "Epic"}，另開新視窗前往商店）`}
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
+          <CoverImage
             className="deals-img"
             src={item.image}
             alt={item.title}

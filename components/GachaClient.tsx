@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { formatTwd, saleEndLabel } from "@/lib/format";
 import { PLACEHOLDER_COVER } from "@/lib/data";
+import CoverImage from "./CoverImage";
 import { ADULT_COOKIE_NAME, ADULT_TOGGLE_LABEL } from "@/lib/adult-filter";
 import type { GachaGame } from "@/app/api/gacha/route";
 
@@ -397,17 +398,11 @@ export default function GachaClient({
             // 原始尺寸，卡片會被 16:9 的空 div 撐得超大），整張圖包
             // 進連結，點圖就進商店／詳情頁。
             const cover = (
-              <img
+              <CoverImage
                 className="game-card-cover"
                 src={g.cover_url ?? PLACEHOLDER_COVER}
                 alt={g.title_zh}
                 loading="lazy"
-                onError={(e) => {
-                  const img = e.currentTarget;
-                  if (img.src !== window.location.origin + PLACEHOLDER_COVER) {
-                    img.src = PLACEHOLDER_COVER;
-                  }
-                }}
               />
             );
             return (
