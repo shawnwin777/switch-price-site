@@ -4,9 +4,21 @@
 // Mortal Kombat 等）不受影響，照常出現。
 //
 // 限制（不要假裝沒有）：只認「標題關鍵字」，資料庫沒有年齡分級
-// 欄位，所以標題乾淨的色情遊戲擋不到（例如 Hidden Pleasure）。
-// 直接進遊戲詳情頁（/games/<slug>）不擋——使用者是自己點進去的，
-// 只擋列表／推薦／抽獎這種「被動出現」的場面。
+// 欄位，所以標題完全乾淨、又不在下面系列清單裡的色情遊戲還是
+// 擋不到。直接進遊戲詳情頁（/games/<slug>）不擋——使用者是自己
+// 點進去的，只擋列表／推薦／抽獎這種「被動出現」的場面。
+//
+// 2026-12-04 擴充：shawn 截圖指出一整類「美女拼圖／引導式擦邊」
+// 遊戲（Photo Girls、Puzzle Girls、Hidden Pleasure、Bad/Good Girls、
+// Triple Trouble、Real Girls、Anime Codex、Dirty Little Puzzle 等）
+// 標題沒有髒字、照樣大喇喇出現在列表上——改以「系列名」擋。
+// 故意不加的通用詞（實測會誤擋正常遊戲）：
+//   bikini → 海綿寶寶 Battle for Bikini Bottom（正常遊戲）
+//   naughty → Arcade Archives NAUGHTY BOY、Jackbox Naughty Pack
+//   temptation / seduction → Court of Darkness、Love Island、
+//     Cult Seduction、Seduction: A Monk's Fate 等混雜
+//   girls → 太廣（River City Girls 等正常遊戲）
+// 所以 bikini 只擋 bikini match／bikini beach 這類系列詞。
 //
 // 單一真相來源：PORN_TITLE_RE / PORN_PG_PATTERN / isPornTitle。
 // /api/gacha 與各列表頁都從這裡 import，不要各自複製一份。
@@ -15,7 +27,7 @@
  *  「Nintendo 64™ – Nintendo Classics 18+」是 NSO 的 18+ 專區 App，
  *  不是色情遊戲，含 `18+` 會誤擋。`18禁` 與 `r-18`／`r18` 保留。 */
 export const PORN_TITLE_RE =
-  /(?:hentai|eroge|\bero\b|\bsex\b|\bsexy\b|porn|\br18\b|r-18|18禁|ecchi|\boppai\b|\bntr\b|futanari|ahegao|\berotic\b|\blewd\b|\bnude\b|nudity|\bstrip\b|エロ|色情|成人|情色|裸體|全裸|脫衣|巨乳|爆乳|調教|凌辱|痴漢|淫|援交|媚藥|性愛|做愛|露骨)/i;
+  /(?:hentai|eroge|\bero\b|\bsex\b|\bsexy\b|porn|\br18\b|r-18|18禁|ecchi|\boppai\b|\bntr\b|futanari|ahegao|\berotic\b|\blewd\b|\bnude\b|nudity|\bstrip\b|エロ|色情|成人|情色|裸體|全裸|脫衣|巨乳|爆乳|調教|凌辱|痴漢|淫|援交|媚藥|性愛|做愛|露骨|hidden pleasure|photo girls|puzzle girls|puzzle x|fashion girls|bad girls|good girls|triple trouble|bikini match|bikini beach|hidden girls|beach girls|panty|dirty little puzzle|call of beauty|real girls|anime codex|match girls)/i;
 
 /** 同一份關鍵字，供 PostgREST `imatch`（Postgres ARE，`~*` 不分大小寫、
  *  不需包 `.*`，不需加 `i` 旗標）。直接用 PORN_TITLE_RE.source，
