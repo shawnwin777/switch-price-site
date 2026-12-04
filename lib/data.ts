@@ -228,6 +228,24 @@ interface RawGamesPage {
 /** games / games_with_price_stats 查詢的 builder 型別（未產生 Database 型別，泛型為 any）。 */
 type GamesQueryBuilder = PostgrestFilterBuilder<any, any, any, any>;
 
+/** 常見縮寫對照（2026-12-04）：查 "GTA" 也要找到 Grand Theft Auto
+ *  三部曲（標題是 "Grand Theft Auto：三部曲 – 最終版"，不含 GTA）。
+ *  只加展開詞、不改標題資料；RPC（games_page_deals_order v4）也要
+ *  同步加同一組對照，否則預設「特價優先」排序那條路搜不到。 */
+const SEARCH_ALIASES: { match: (term: string) => boolean; expansion: string }[] = [
+  { match: (t) => t.toLowerCase().includes("gta"), expansion: "grand theft auto" },
+];
+
+/** 搜尋比對詞：原本的詞＋縮寫展開。每個詞都先過 sanitizeSearchTerm，
+ *  所以 or() 的逗號／括號不會被拆開；展開詞是寫死的安全字串。 */
+function expandSearchTerms(term: string): string[] {
+  const terms = [term];
+  for (const { match, expansion } of SEARCH_ALIASES) {
+    if (match(term)) terms.push(expansion);
+  }
+  return terms;
+}
+
 /**
  * 依搜尋／篩選條件建立遊戲查詢（不含排序與分頁範圍）。
  * headCount=true 時只取 count（不回資料列），給「總數」查詢用。
@@ -298,7 +316,16 @@ function buildFilteredGamesQuery(
   }
   const term = sanitizeSearchTerm(opts.q ?? "");
   if (term) {
-    query.or(`title_zh.ilike.%${term}%,title_en.ilike.%${term}%`);
+    // title_ja 也比對（2026-12-04 title_ja 進搜尋；/api/search 那條路
+    // 已加，牆面這條路補上，兩邊一致），再加縮寫展開（見 SEARCH_ALIASES）。
+    const ors = expandSearchTerms(term)
+      .flatMap((t) => [
+        `title_zh.ilike.%${t}%`,
+        `title_en.ilike.%${t}%`,
+        `title_ja.ilike.%${t}%`,
+      ])
+      .join(",");
+    query.or(ors);
   }
   if (opts.platform) query.eq("platform", opts.platform);
   if (opts.productType && opts.productType !== "all") {
@@ -543,6 +570,13 @@ export async function fetchExtrasForIds(
   prices: Price[];
   likeCount: Map<string, number>;
   collectionCount: Map<string, number>;
+  /** 價格查詢本身是否出錯（Supabase 瞬斷等）。呼叫端的「價格讀取失敗」
+   *  守衛靠它區分兩種空結果：查詢出錯＝真的讀取失敗（回 error、不寫快取）；
+   *  查詢成功但 0 列＝命中的遊戲本來就沒有價格列（例如搜尋 q=GTA 只命中
+   *  Ragtag Adventurers，全站唯一標題含 GTA 且零價格列），那不是快取中毒，
+   *  回空結果就好、不要拋錯。之前這裡只看 prices.length，兩種情況都當成
+   *  讀取失敗，搜尋永遠顯示「價格讀取失敗」。 */
+  pricesError: boolean;
 }> {
   const [pricesRes, likesRes, collRes] = await Promise.all([
     db.from("prices").select("*").in("game_id", ids),
@@ -550,6 +584,7 @@ export async function fetchExtrasForIds(
     db.from("collections").select("game_id").in("game_id", ids),
   ]);
   const prices = (pricesRes.data as Price[] | null) ?? [];
+  const pricesError = Boolean(pricesRes.error);
   const likeCount = new Map<string, number>();
   ((likesRes.data as { game_id: string }[] | null) ?? []).forEach((r) =>
     likeCount.set(r.game_id, (likeCount.get(r.game_id) ?? 0) + 1)
@@ -558,7 +593,7 @@ export async function fetchExtrasForIds(
   ((collRes.data as { game_id: string }[] | null) ?? []).forEach((r) =>
     collectionCount.set(r.game_id, (collectionCount.get(r.game_id) ?? 0) + 1)
   );
-  return { prices, likeCount, collectionCount };
+  return { prices, likeCount, collectionCount, pricesError };
 }
 
 /** 可見國家「特價優先」排序的 RPC 回傳（有序 id＋總數）。 */
@@ -659,13 +694,21 @@ async function fetchDealsPageViaRpc(
     games.map((g) => g.id)
   );
   if (!args.onlyMine && extras.prices.length === 0) {
-    return {
-      games: [],
-      total,
-      page,
-      totalPages,
-      error: "價格讀取失敗，請重整再試",
-    };
+    // 價格查詢本身出錯 → 保持舊行為：回 error，快取層不寫快取、下次重查
+    // （2026-11-25 台港第一頁快取中毒的教訓）。
+    if (extras.pricesError) {
+      return {
+        games: [],
+        total,
+        page,
+        totalPages,
+        error: "價格讀取失敗，請重整再試",
+      };
+    }
+    // 價格查詢成功、只是這頁的遊戲本來就沒有價格列（例如搜尋 q=GTA
+    // 只命中 Ragtag Adventurers）：不是快取中毒，回空結果、不拋錯，
+    // 頁面顯示「沒有符合條件的遊戲」。
+    return { games: [], total: 0, page, totalPages: 0 };
   }
   return {
     games: games.map((g) =>
@@ -780,20 +823,27 @@ export async function fetchGamesPagePublicCore(
 
   const ids = games.map((g) => g.id);
   const extras = await fetchExtrasForIds(db, ids);
-  // 價格查詢失手時（Supabase 瞬斷）extras.prices 會是空陣列；此時名單上
-  // 的遊戲在 view 裡明明有價（國家篩選已保證每款至少在一個可見國家有價），
-  // 絕不能把「有名單、沒價格」的半空結果快取 1 小時（2026-11-25 台港
-  // 第一頁快取中毒：卡片全顯示「可見國家尚無價格」）。回 error，讓快取層
-  // 不寫快取、下次請求重查。只看我的收藏不套用：那是使用者自己的清單，
-  // 收藏的遊戲有可能真的沒有價格；退回模式（view 不存在）也不套用。
+  // 價格查詢失手時（Supabase 瞬斷，pricesError=true）extras.prices 會是
+  // 空陣列；此時名單上的遊戲在 view 裡明明有價（國家篩選已保證每款至少
+  // 在一個可見國家有價），絕不能把「有名單、沒價格」的半空結果快取 1 小時
+  // （2026-11-25 台港第一頁快取中毒：卡片全顯示「可見國家尚無價格」）。
+  // 回 error，讓快取層不寫快取、下次請求重查。只看我的收藏不套用：
+  // 那是使用者自己的清單，收藏的遊戲有可能真的沒有價格；退回模式
+  // （view 不存在）也不套用。
+  // 但價格查詢成功、只是命中的遊戲本來就沒有價格列（pricesError=false、
+  // 0 列，例如搜尋 q=GTA 只命中 Ragtag Adventurers）時，不是快取中毒，
+  // 回空結果、不拋錯（見 fetchDealsPageViaRpc 的說明）。
   if (useStats && !args.onlyMine && extras.prices.length === 0) {
-    return {
-      ...empty,
-      total,
-      page,
-      totalPages,
-      error: "價格讀取失敗，請重整再試",
-    };
+    if (extras.pricesError) {
+      return {
+        ...empty,
+        total,
+        page,
+        totalPages,
+        error: "價格讀取失敗，請重整再試",
+      };
+    }
+    return empty;
   }
   let result = games.map((g) =>
     toGameWithPrices(
