@@ -536,9 +536,10 @@ export default function HomeMenu({ previews }: { previews: HomePreviews }) {
     <section
       className={`home-diagonal${active ? " drawer-open" : ""}`}
       data-active={active ?? ""}
+      onMouseEnter={cancelClose}
       onMouseLeave={scheduleClose}
     >
-      <div className="home-drawer-zone">
+      <div className="home-drawer-zone" onMouseEnter={cancelClose}>
         {/* 抽屜底層：預覽圖列，品牌板被抽走後露出來 */}
         <div
           className="home-preview-panel"
@@ -580,6 +581,19 @@ export default function HomeMenu({ previews }: { previews: HomePreviews }) {
       </div>
 
       <nav className="home-menu-list" aria-label="遊戲選單">
+        {/* hover 橋接（2026-12-05 修 hover 斷層）：選單跟預覽面板之間隔著
+         *  32px grid gap，加上預覽面板斜切 clip-path 裁掉的右緣，滑鼠慢慢
+         *  移過去時中途沒有任何元素接住 hover，450ms 關閉計時器跑完抽屜
+         *  就先關了、點不到縮圖（快速滑過才點得到，就是因為趕在計時器
+         *  跑完前進了面板）。這塊透明帶蓋住整段 gap，滑進來就 cancelClose；
+         *  再往左進抽屜區（.home-drawer-zone onMouseEnter）跟面板本身
+         *  （onMouseEnter）也都會取消，整條路徑不斷 hover、不會中途關掉。
+         *  手機版上下直排、沒有左右 gap，CSS 直接 display:none（見 globals.css）。 */}
+        <div
+          className="home-menu-bridge"
+          aria-hidden="true"
+          onMouseEnter={cancelClose}
+        />
         {MENU.filter((item) => !loggedIn || item.key !== "login").map((item) => {
           const isActive = active === item.key;
           const body = (

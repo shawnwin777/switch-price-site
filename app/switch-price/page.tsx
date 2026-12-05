@@ -63,6 +63,7 @@ function parseParams(searchParams: SearchParams) {
   const platform = first(searchParams.platform);
   const typeParam = first(searchParams.type);
   const demo = first(searchParams.demo);
+  const players = first(searchParams.players);
   const country = first(searchParams.country);
   const sort = first(searchParams.sort);
   const page = Math.max(1, parseInt(first(searchParams.page) ?? "1", 10) || 1);
@@ -86,6 +87,14 @@ function parseParams(searchParams: SearchParams) {
     productType,
     typeExplicit,
     demo: demo === "1" || demo === "2" || demo === "3" || demo === "4" ? Number(demo) : undefined,
+    // 人數篩選 ?players=（2026-12-05）：1=1人、2=1~2人、4=1~4人、5=4人以上。
+    // 語義：三段人數（單機／鄰近主機／線上）的最大值 max——1 → max=1、
+    // 2 → max<=2、4 → max<=4、5 → max>=4；三段全 NULL 的遊戲不出現。
+    // 編碼與 lib/data.ts 的 PlayersFilter、RPC v5 的 p_players 同步。
+    players:
+      players === "1" || players === "2" || players === "4" || players === "5"
+        ? (Number(players) as 1 | 2 | 4 | 5)
+        : undefined,
     country:
       country && COUNTRY_MAP[country] ? country : undefined,
     sort: (SORT_KEYS as string[]).includes(sort ?? "")
@@ -112,6 +121,7 @@ function toSearchParams(params: HomePageParams): URLSearchParams {
   if (params.typeExplicit && params.productType)
     sp.set("type", params.productType);
   if (params.demo != null) sp.set("demo", String(params.demo));
+  if (params.players != null) sp.set("players", String(params.players));
   if (params.country) sp.set("country", params.country);
   if (params.sort !== "deals") sp.set("sort", params.sort);
   if (params.onlySale) sp.set("sale", "1");
@@ -235,6 +245,7 @@ export default async function HomePage({
     Boolean(params.platform) ||
     Boolean(params.productType && params.productType !== "all") ||
     params.demo != null ||
+    params.players != null ||
     Boolean(params.country) ||
     params.onlySale ||
     params.onlyMine;

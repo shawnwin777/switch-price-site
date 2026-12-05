@@ -30,20 +30,23 @@ export default function GameCard({
     cheapest && isPriceOnSale(cheapest) ? cheapest.discount_pct : null;
   const cheapestIsHistLow = cheapest?.is_historical_low ?? false;
 
+  // 整張卡片只有一個連結（封面＋內文全包，見下方）：之前圖片與標題
+  // 是兩個獨立的 <Link>，第一下點圖片容易沒反應——除了 <img> 原生
+  // 可拖曳會吃掉 click（見 CoverImage），.game-card:hover 上移 2px
+  // 也會讓 mousedown／mouseup 落在不同的連結外。整卡單一連結後，
+  // 點卡片任何位置都在同一個 <a> 內，點一次就導覽（跟 DealCard
+  // 同一套做法）。收藏是 <button>、不能塞進 <a>，所以 foot 留在連結外面。
   return (
     <article className="game-card">
-      <Link href={`/games/${game.slug}`}>
+      <Link href={`/games/${game.slug}`} className="game-card-link">
         <CoverImage
           className="game-card-cover"
           src={game.cover_url ?? PLACEHOLDER_COVER}
           alt={game.title_zh}
           loading="lazy"
         />
-      </Link>
-      <div className="game-card-body">
-        <h3 className="game-card-title">
-          <Link href={`/games/${game.slug}`}>{game.title_zh}</Link>
-        </h3>
+        <div className="game-card-body">
+          <h3 className="game-card-title">{game.title_zh}</h3>
         {game.title_en && game.title_en !== game.title_zh && !/^\d{14}$/.test(game.title_en) && <div className="game-card-en">{game.title_en}</div>}
         <div className="game-card-badges">
           <span className="badge badge-platform">{game.platform ?? "Switch"}</span>
@@ -101,15 +104,16 @@ export default function GameCard({
             <div className="muted">可見國家尚無價格</div>
           )}
         </div>
-        <div className="game-card-foot">
-          <span className="muted">
-            👍 {game.likes_count} · ♥ {game.collections_count} 人收藏
-          </span>
-          <CollectionButton
-            gameId={game.id}
-            initialCollected={game.collected_by_me}
-          />
         </div>
+      </Link>
+      <div className="game-card-foot">
+        <span className="muted">
+          👍 {game.likes_count} · ♥ {game.collections_count} 人收藏
+        </span>
+        <CollectionButton
+          gameId={game.id}
+          initialCollected={game.collected_by_me}
+        />
       </div>
     </article>
   );

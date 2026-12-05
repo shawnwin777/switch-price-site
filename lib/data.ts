@@ -166,6 +166,11 @@ export type HomeSortKey =
   | "discount"
   | "release";
 
+/** 牆面人數篩選編碼（?players=）：1=1人、2=1~2人、4=1~4人、5=4人以上。
+ *  數字本身就是邊界：1／2／4 是「最多幾人」，5 是「4人以上」的哨兵值
+ *  （4 已被 1~4 人佔用）。語義見 GamesPageFilters.players。 */
+export type PlayersFilter = 1 | 2 | 4 | 5;
+
 export interface GamesPageFilters {
   q?: string;
   platform?: string;
@@ -176,6 +181,14 @@ export interface GamesPageFilters {
    *  （例如點主機 Switch 2 時把隱含的 game 寫成 ?type=game 蓋掉新預設）。 */
   typeExplicit?: boolean;
   demo?: number;
+  /** 人數篩選 ?players=（2026-12-05，牆面「人數」chips）：
+   *  1=1人、2=1~2人、4=1~4人、5=4人以上。語義：三段人數
+   *  （單機／鄰近主機／線上）的最大值 max：
+   *  1 → max=1；2 → max<=2；4 → max<=4；5 → max>=4；
+   *  三段全 NULL（沒有人數資料）的遊戲篩選時不出現。
+   *  編碼與 app/switch-price/page.tsx 的 parseParams、
+   *  RPC games_page_deals_order v5 的 p_players 同步。 */
+  players?: PlayersFilter;
   /** 國家篩選：只顯示在該國有價格的遊戲（國家代碼，如 JP）。 */
   country?: string;
   /** 伺服器端可見國家（從 cookie 讀到）："ALL" = 全部國家，不做國家過濾；
@@ -270,7 +283,12 @@ function buildFilteredGamesQuery(
   // 20261119_add_price_country_list.sql）。filterCountry=false 只用在
   // migration 尚未套用的短暫退回期間（此時篩選不生效、顯示全部遊戲），
   // 見 fetchGamesPagePublicCore 的退回邏輯。
-  filterCountry = true
+  filterCountry = true,
+  // 人數篩選（view 的 players_*_max，games 表 2026-12-04 已有欄位，
+  // view 是 20261205 重建時由 g.* 展開帶入）。filterPlayers=false 只用
+  // 在 view 尚未重建的短暫退回期間（此時篩選不生效、顯示全部遊戲），
+  // 見 fetchGamesPagePublicCore 的退回邏輯。
+  filterPlayers = true
 ): GamesQueryBuilder | null {
   const query: GamesQueryBuilder = headCount
     ? db.from(source).select("id", { count: "exact", head: true })
@@ -337,6 +355,29 @@ function buildFilteredGamesQuery(
     }
   }
   if (opts.demo != null) query.eq("has_demo", opts.demo);
+  // 人數篩選（2026-12-05）：三段人數的最大值 max。
+  // PostgREST 沒有 GREATEST 寫法，用「每段 NULL 或 <= 上限」＋
+  // 「至少一段非 NULL」等價表達（1人：上限 1；1~2人：上限 2；
+  // 1~4人：上限 4；4人以上：任一段 >= 4）。三段全 NULL = 沒有
+  // 人數資料，不出現。多個 .or() 在 PostgREST 是 AND 關係，
+  // 與既有的國家／搜尋 or() 用法一致。
+  if (filterPlayers && opts.players != null) {
+    if (opts.players === 5) {
+      query.or(
+        "players_local_max.gte.4,players_system_max.gte.4,players_online_max.gte.4"
+      );
+    } else {
+      const limit = opts.players;
+      query.or(`players_local_max.is.null,players_local_max.lte.${limit}`);
+      query.or(`players_system_max.is.null,players_system_max.lte.${limit}`);
+      query.or(
+        `players_online_max.is.null,players_online_max.lte.${limit}`
+      );
+      query.or(
+        "players_local_max.not.is.null,players_system_max.not.is.null,players_online_max.not.is.null"
+      );
+    }
+  }
   if (opts.onlySale && useStats) query.eq("has_sale", true);
   if (opts.onlyMine) {
     if (!mineIds || mineIds.length === 0) return null;
@@ -352,7 +393,8 @@ async function fetchGamesPageRows(
   useStats: boolean,
   lists: GamesPageListIds,
   filterUnnamed = true,
-  filterCountry = true
+  filterCountry = true,
+  filterPlayers = true
 ): Promise<RawGamesPage> {
   const page = Math.max(1, opts.page ?? 1);
   const from = (page - 1) * HOME_PAGE_SIZE;
@@ -366,7 +408,8 @@ async function fetchGamesPageRows(
     false,
     lists.mineIds,
     filterUnnamed,
-    filterCountry
+    filterCountry,
+    filterPlayers
   );
   if (!base) return { data: [], count: 0, error: null };
 
@@ -432,7 +475,8 @@ async function fetchGamesPageRows(
         true,
         lists.mineIds,
         filterUnnamed,
-        filterCountry
+        filterCountry,
+        filterPlayers
       );
       if (totalQuery) {
         const { count: totalCount, error: totalError } = await totalQuery;
@@ -459,7 +503,8 @@ async function fetchGamesPageRows(
       true,
       lists.mineIds,
       filterUnnamed,
-      filterCountry
+      filterCountry,
+      filterPlayers
     );
     if (totalQuery) {
       const { count: totalCount, error: totalError } = await totalQuery;
@@ -488,6 +533,10 @@ export interface GamesPagePublicArgs {
   platform?: string;
   productType?: string;
   demo?: number;
+  /** 人數篩選 ?players=（2026-12-05）：1=1人、2=1~2人、4=1~4人、
+   *  5=4人以上。語義見 GamesPageFilters.players；可序列化、是
+   *  unstable_cache key 的一部分，不同篩選不會共用同一份快取。 */
+  players?: PlayersFilter;
   /** 國家篩選：只顯示在該國有價格的遊戲（國家代碼，如 JP）。 */
   country?: string;
   /** 伺服器端可見國家（從 cookie 讀到，見 GamesPageFilters）；
@@ -548,6 +597,17 @@ function isPriceCountryListColumnError(
 function isUnnamedColumnError(error: RawGamesPage["error"]): boolean {
   if (!error) return false;
   return /is_unnamed/i.test(error.message ?? "");
+}
+
+/** players_*_max 欄位還不存在的錯誤（view 尚未重建：games 表的欄位是
+ *  2026-12-04 加的，view 的 g.* 是 20261205 重建時才展開帶入，
+ *  舊 view 沒有這三欄）。PostgREST 42703／PGRST204。
+ *  退回「不過濾」是安全的——只是人數篩選暫時失效、顯示全部遊戲，
+ *  見 fetchGamesPagePublicCore；修法是重跑一次
+ *  supabase/migrations/20261205_recreate_price_stats_view_add_is_porn.sql。 */
+function isPlayersColumnError(error: RawGamesPage["error"]): boolean {
+  if (!error) return false;
+  return /players_(local|system|online)_max/i.test(error.message ?? "");
 }
 
 /** PostgREST 416「Requested range not satisfiable」（PGRST103）：
@@ -633,6 +693,12 @@ async function fetchDealsOrderIds(
     p_platform: args.platform ?? null,
     p_product_type: args.productType ?? null,
     p_demo: args.demo ?? null,
+    // 2026-12-05：人數篩選（RPC v5 加的參數，見 migration
+    // 20261205_games_page_deals_order_v5_players.sql）。DB 還在 v4 時
+    // PostgREST 找不到 13 參數的函式、此呼叫報錯→回 null→退回 view
+    // 排序，view 那條路也在 buildFilteredGamesQuery 過濾人數，
+    // 套用前後篩選都不會漏、首頁不會 500。
+    p_players: args.players ?? null,
     p_only_sale: args.onlySale ?? false,
     p_mine_ids: lists.mineIds,
     p_exclude_ids:
@@ -754,14 +820,16 @@ export async function fetchGamesPagePublicCore(
   // 嘗試順序：(檢視, 原排序) → 欄位缺失退回名稱排序 → 檢視缺失改用 games 表
   //   → is_unnamed 欄位缺失退回不過濾（migration 未跑時的短暫狀態）
   //   → min_sale_end 欄位缺失時「特價優先」退回折扣排序
-  //   → price_country_list 欄位缺失時國家篩選暫時關閉（顯示全部遊戲）。
+  //   → price_country_list 欄位缺失時國家篩選暫時關閉（顯示全部遊戲）
+  //   → players_*_max 欄位缺失時人數篩選暫時關閉（顯示全部遊戲）。
   let source: "games_with_price_stats" | "games" = "games_with_price_stats";
   let useStats = true;
   let sort = args.sort ?? "deals";
   let filterUnnamed = true;
   let filterCountry = true;
+  let filterPlayers = true;
   let res: RawGamesPage | null = null;
-  for (let attempt = 0; attempt < 5; attempt++) {
+  for (let attempt = 0; attempt < 6; attempt++) {
     res = await fetchGamesPageRows(
       db,
       { ...args, sort },
@@ -769,7 +837,8 @@ export async function fetchGamesPagePublicCore(
       useStats,
       lists,
       filterUnnamed,
-      filterCountry
+      filterCountry,
+      filterPlayers
     );
     if (!res.error) break;
     if (isViewMissingError(res.error) && source === "games_with_price_stats") {
@@ -806,6 +875,13 @@ export async function fetchGamesPagePublicCore(
         "[data] is_unnamed 欄位不存在，未具名過濾暫時關閉（此時尚無未具名遊戲）；請套用 supabase/migrations/20261118_unnamed_games.sql。"
       );
       filterUnnamed = false;
+      continue;
+    }
+    if (isPlayersColumnError(res.error) && filterPlayers) {
+      console.warn(
+        "[data] players_*_max 欄位不存在，人數篩選暫時關閉；請重跑 supabase/migrations/20261205_recreate_price_stats_view_add_is_porn.sql 重建 view。"
+      );
+      filterPlayers = false;
       continue;
     }
     break;
@@ -946,6 +1022,7 @@ export async function getGamesPage(
     platform: opts.platform,
     productType: opts.productType,
     demo: opts.demo,
+    players: opts.players,
     sort: opts.sort,
     onlySale: opts.onlySale,
     onlyMine: opts.onlyMine,

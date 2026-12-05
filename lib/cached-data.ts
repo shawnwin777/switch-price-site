@@ -396,11 +396,11 @@ const getCachedGamesPagePublicInner = unstable_cache(
     if (result.error) throw new Error(result.error);
     return result;
   },
-  // v8：2026-11-26「特價優先」排序改成只用可見國家的特價結束時間
-  // （RPC games_page_deals_order，見 migration
-  // 20261126_visible_sale_sort.sql）；舊 key 的快取是全域統計排的舊
-  // 列表，換 key 讓它立刻重算（部署不會清 Data Cache）。
-  ["games-page-v9"],
+  // v10：2026-12-05 牆面「人數」篩選（?players=，見 lib/data.ts
+  // PlayersFilter；RPC games_page_deals_order v5 的 p_players）。
+  // 舊 key 的快取沒有人數條件，換 key 讓它立刻重算（部署不會清
+  // Data Cache）。
+  ["games-page-v10"],
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["games-page"] }
 );
 

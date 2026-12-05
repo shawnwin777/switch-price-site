@@ -76,12 +76,18 @@ export default function CoverImage({
     }, RETRY_DELAY_MS);
   };
 
+  // draggable={false}（2026-12-05）：<img> 預設可拖曳，mousedown 後
+  // 指標只要移動幾個像素，瀏覽器就視為開始拖曳圖片、不發 click，
+  // 包在外面的 <a> 收不到點擊——牆面卡片「第一次點圖片沒導覽、
+  // 點標題才跳轉」就是這個原因（標題是文字、不能拖曳，所以總是正常）。
+  // 關掉拖曳後，點圖片跟點標題一樣第一次就導覽。
   return (
     <img
       className={className}
       src={currentSrc}
       alt={alt}
       loading={loading}
+      draggable={false}
       onError={handleError}
     />
   );

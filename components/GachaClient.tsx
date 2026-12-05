@@ -393,10 +393,11 @@ export default function GachaClient({
                 )}
               </>
             );
-            // 封面跟比價牆的 GameCard 同一套做法：game-card-cover  class
+            // 封面跟比價牆的 GameCard 同一套做法：game-card-cover class
             // 直接放在 <img> 上（不是包一層 div——包 div 時 img 只剩
-            // 原始尺寸，卡片會被 16:9 的空 div 撐得超大），整張圖包
-            // 進連結，點圖就進商店／詳情頁。
+            // 原始尺寸，卡片會被 16:9 的空 div 撐得超大）；整張卡片
+            // 包進一個連結（見下方 cardInner），點卡片任何位置就進
+            // 商店／詳情頁。
             const cover = (
               <CoverImage
                 className="game-card-cover"
@@ -405,17 +406,13 @@ export default function GachaClient({
                 loading="lazy"
               />
             );
-            return (
-              <div
-                key={g.id}
-                className="game-card"
-                style={{
-                  boxShadow: `0 0 24px ${hexToRgba(
-                    resultPlatformColor(g.platform),
-                    0.12
-                  )}`,
-                }}
-              >
+            // 整張卡片只有一個連結（2026-12-05，跟比價牆 GameCard 同一個修法）：
+            // 之前圖片與標題是兩個獨立的連結，點圖片第一下容易被 <img>
+            // 原生拖曳或 :hover 上移 2px 吃掉（見 CoverImage、GameCard）。
+            // 內層「查看遊戲／前往商店」改成 <span className="btn">，
+            // 只是外觀按鈕、實際導覽由外層連結負責，避免 <a> 巢狀。
+            const cardInner = (
+              <>
                 <div
                   aria-hidden="true"
                   style={{
@@ -427,23 +424,9 @@ export default function GachaClient({
                     boxShadow: `0 0 10px ${resultPlatformColor(g.platform)}`,
                   }}
                 />
-                {isInternal ? (
-                  <Link href={g.url}>{cover}</Link>
-                ) : (
-                  <a href={g.url} target="_blank" rel="noopener noreferrer">
-                    {cover}
-                  </a>
-                )}
+                {cover}
                 <div className="game-card-body">
-                  <div className="game-card-title">
-                    {isInternal ? (
-                      <Link href={g.url}>{title}</Link>
-                    ) : (
-                      <a href={g.url} target="_blank" rel="noopener noreferrer">
-                        {title}
-                      </a>
-                    )}
-                  </div>
+                  <div className="game-card-title">{title}</div>
                   <div className="game-card-badges">
                     <span className={`badge ${platformBadgeClass(g.platform)}`}>
                       {g.platform}
@@ -485,23 +468,38 @@ export default function GachaClient({
                     )}
                   </div>
                   <div style={{ marginTop: 10 }}>
-                    {isInternal ? (
-                      <Link href={g.url} className="btn" style={{ fontSize: 13 }}>
-                        查看遊戲
-                      </Link>
-                    ) : (
-                      <a
-                        href={g.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="btn"
-                        style={{ fontSize: 13 }}
-                      >
-                        前往商店
-                      </a>
-                    )}
+                    <span className="btn" style={{ fontSize: 13 }}>
+                      {isInternal ? "查看遊戲" : "前往商店"}
+                    </span>
                   </div>
                 </div>
+              </>
+            );
+            return (
+              <div
+                key={g.id}
+                className="game-card"
+                style={{
+                  boxShadow: `0 0 24px ${hexToRgba(
+                    resultPlatformColor(g.platform),
+                    0.12
+                  )}`,
+                }}
+              >
+                {isInternal ? (
+                  <Link href={g.url} className="game-card-link">
+                    {cardInner}
+                  </Link>
+                ) : (
+                  <a
+                    href={g.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="game-card-link"
+                  >
+                    {cardInner}
+                  </a>
+                )}
               </div>
             );
           })}

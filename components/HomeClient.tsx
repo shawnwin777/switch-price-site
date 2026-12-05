@@ -236,6 +236,7 @@ export default function HomeClient({
     // 不要把隱含預設寫進 URL（會蓋掉伺服器端的預設判斷、弄髒網址）。
     if (f.typeExplicit && f.productType) sp.set("type", f.productType);
     if (f.demo != null) sp.set("demo", String(f.demo));
+    if (f.players != null) sp.set("players", String(f.players));
     if (f.country) sp.set("country", f.country);
     if (f.sort && f.sort !== "deals") sp.set("sort", f.sort);
     if (f.onlySale) sp.set("sale", "1");
@@ -390,6 +391,37 @@ export default function HomeClient({
                 }
               >
                 {d.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="filter-row">
+          <div className="filter-group">
+            <span>人數</span>
+            {[
+              { v: "all", label: "全部" },
+              { v: "1", label: "1人" },
+              { v: "2", label: "1~2人" },
+              { v: "4", label: "1~4人" },
+              { v: "5", label: "4人以上" },
+            ].map((p) => (
+              <button
+                key={p.v}
+                type="button"
+                className={`chip ${
+                  String(filters.players ?? "all") === p.v ? "active" : ""
+                }`}
+                onClick={() =>
+                  applyFilter({
+                    players:
+                      p.v === "all"
+                        ? undefined
+                        : (Number(p.v) as 1 | 2 | 4 | 5),
+                  })
+                }
+              >
+                {p.label}
               </button>
             ))}
           </div>

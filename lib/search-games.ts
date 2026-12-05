@@ -67,9 +67,15 @@ const STEAM_SEARCH_URL =
 "&dynamic_data=&infinite=1&cc=TW&l=tchinese";
 const STEAM_USER_AGENT = "shawn-game-studio-deals-page/1.0";
 
-const SWITCH_TIMEOUT_MS = 15_000;
-const STEAM_TIMEOUT_MS = 20_000;
-const DEALS_TIMEOUT_MS = 35_000;
+/** 搜尋各來源逾時（2026-12-04，shawn 批准拉到 50 秒）：
+ *  每小時 Xbox／PS／免費清單過期後，第一個訪客要等清單現抓，
+ *  舊的 35 秒常在清單還沒回來就先斷，來源被標 error、
+ *  頁面顯示「查詢失敗」。統一拉到 50 秒。
+ *  上限是 Vercel Hobby function 60 秒（/api/search maxDuration=60），
+ *  50 秒留 10 秒緩衝，絕對不要再往上加。 */
+const SWITCH_TIMEOUT_MS = 50_000;
+const STEAM_TIMEOUT_MS = 50_000;
+const DEALS_TIMEOUT_MS = 50_000;
 
 async function withTimeout<T>(
 promise: Promise<T>,

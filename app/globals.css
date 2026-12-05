@@ -899,6 +899,20 @@ a.home-about-donate-btn:hover {
   gap: 14px;
   justify-content: flex-start;
   padding-top: 168px;
+  position: relative;
+}
+
+/* hover 橋接（2026-12-05 修首頁 Shorts 預覽 hover 斷層）：一塊透明帶，
+ *  從選單列左緣往左蓋住跟預覽面板之間的 32px grid gap（跟 .home-diagonal
+ *  的 gap 同寬），滑鼠慢慢移向面板時全程都有元素接住 hover、取消關閉
+ *  計時器（見 HomeMenu.tsx）；本身不畫任何東西、不擋點按。手機版上下
+ *  直排、沒有左右 gap，橋接在下方 media query 直接隱藏。 */
+.home-menu-bridge {
+  bottom: 0;
+  left: -32px;
+  position: absolute;
+  top: 0;
+  width: 32px;
 }
 
 .home-menu-item {
@@ -1051,6 +1065,11 @@ a.home-about-donate-btn:hover {
   .home-menu-list {
     gap: 10px;
     padding-top: 0;
+  }
+
+  /* 手機上下直排、選單跟預覽之間沒有左右 gap，hover 橋接不需要。 */
+  .home-menu-bridge {
+    display: none;
   }
 
   /* 手機選單列收矮：padding、字級、圖標都收一點，
@@ -1497,6 +1516,23 @@ a.home-about-donate-btn:hover {
   transform: translateY(-2px);
 }
 
+/* 整卡單一連結（2026-12-05，修「點圖片第一下沒導覽」）：
+ *  Link 包住封面＋內文，本身要是縱向 flex、撐滿卡片高度，
+ *  裡面的 body 才能用 flex: 1 把價格推到底；顏色繼承、不要底線。 */
+.game-card-link {
+  color: inherit;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  text-decoration: none;
+}
+
+/* 連結包住 body 時，body 的下 padding 改由外面的 foot 提供
+ * （見下方 .game-card-foot），否則價格與 foot 之間會多出一段。 */
+.game-card-link .game-card-body {
+  padding-bottom: 8px;
+}
+
 .game-card-cover {
   aspect-ratio: 16 / 9;
   background: var(--bg-2);
@@ -1519,10 +1555,6 @@ a.home-about-donate-btn:hover {
   font-weight: 700;
   line-height: 1.4;
   margin: 0;
-}
-
-.game-card-title a {
-  color: var(--text);
 }
 
 .game-card-en {
@@ -1563,8 +1595,10 @@ a.home-about-donate-btn:hover {
   display: flex;
   gap: 8px;
   justify-content: space-between;
-  margin-top: 8px;
-  padding-top: 8px;
+  /* foot 已移出 body、成為 article 的直接子層（2026-12-05，見 GameCard），
+   * 左右＋底部 padding 原本由 body 提供，現在自己補上；margin-top 歸零，
+   * 價格與 foot 的間距改由 .game-card-link .game-card-body 的下 padding 控制。 */
+  padding: 8px 14px 14px;
 }
 
 .icon-btn {
@@ -1603,6 +1637,10 @@ a.home-about-donate-btn:hover {
     padding: 6px 8px 8px;
   }
 
+  .game-card-link .game-card-body {
+    padding-bottom: 6px;
+  }
+
   .game-card-title {
     font-size: 13px;
   }
@@ -1635,8 +1673,7 @@ a.home-about-donate-btn:hover {
 
   .game-card-foot {
     flex-wrap: wrap;
-    margin-top: 6px;
-    padding-top: 6px;
+    padding: 6px 8px 8px;
   }
 
   .game-card-foot .icon-btn {

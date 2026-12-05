@@ -77,7 +77,10 @@ async function searchPlatform(
   try {
     const res = await fetch(
       `${origin}/api/search?q=${encodeURIComponent(q)}&platform=${platform}&limit=${FETCH_LIMIT}`,
-      { cache: "no-store", signal: AbortSignal.timeout(30000) }
+      // 2026-12-04：頁面層逾時 30 秒 → 50 秒（shawn 批准）。
+      // /api/search 內部各來源已拉到 50 秒，這裡 30 秒會先斷、
+      // 冷快取時照樣顯示查詢失敗；上限是 Vercel Hobby 60 秒。
+      { cache: "no-store", signal: AbortSignal.timeout(50000) }
     );
     if (!res.ok) return { items: [], error: true };
     const data = (await res.json()) as ApiSearchResponse;
