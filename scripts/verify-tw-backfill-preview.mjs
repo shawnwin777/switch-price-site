@@ -43,8 +43,14 @@ for(let i=0;i<p.changes.length;i++){
     die('Before/after snapshot identities differ');
   const patch=c.patch;
   if(!patch||typeof patch!=='object')die('Missing patch');
-  const allowed=['title_zh','title_en','is_unnamed','cover_url'];
+  const allowed=['title_zh','title_en','is_unnamed','cover_url','platform'];
   if(Object.keys(patch).some(k=>!allowed.includes(k)))die('Unauthorized column');
+  // Platform fill: only when the game has no platform yet, and only to a
+  // value the official catalog actually states. Never overwrite one.
+  if('platform' in patch){
+    if(before.platform||!['Switch','Switch 2'].includes(patch.platform))
+      die('Unsafe platform fill');
+  }
   if('cover_url' in patch){
     let u;
     try{u=new URL(patch.cover_url);}catch{die('Bad cover URL');}
@@ -68,9 +74,11 @@ for(let i=0;i<p.changes.length;i++){
       '未命名商品','未知商品'
     ].includes(oldTitle))die('Would overwrite a non-placeholder');
   }else{
-    // Only cover-only patch on a confirmed named game.
-    if(before.is_unnamed!==false || Object.keys(patch).length!==1 ||
-       !('cover_url' in patch))die('Unsafe cover-only update');
+    // Only cover-only patch on a confirmed named game (a platform fill
+    // may ride along when the game has no platform yet).
+    if(before.is_unnamed!==false || !('cover_url' in patch) ||
+       Object.keys(patch).some(k=>k!=='cover_url'&&k!=='platform'))
+      die('Unsafe cover-only update');
   }
 }
 if(digestOnly){
