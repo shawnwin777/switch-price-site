@@ -40,6 +40,8 @@
 //     ~/workspace/videos-youtube-backfill-20261204-HHMMSS-partNN.sql
 //   摘要寫到 data/igdb-video-fills.json（counts、fills、no_match、ambiguous；
 //   每筆註明 source；格式比照 data/igdb-screenshot-fills.json 的寫法）。
+//   累計進度寫到 data/igdb-video-progress.json（第幾批、累計已試幾款、
+//   累計命中幾款、最後跑到的 slug；每次跑完累加，不覆蓋，刪掉就從頭算）。
 //   沒影片的名單累積在 data/igdb-no-videos.json（{slug: [已試過的來源]}，
 //   下次跳過已試過的來源；某款只有在當次啟用的來源都試過且失敗才會被記錄）。
 //
@@ -441,6 +443,7 @@ export async function runFlow(opts) {
   } = opts;
   const skipPath = join(dataDir, 'igdb-no-videos.json');
   const summaryPath = join(dataDir, 'igdb-video-fills.json');
+  const progressPath = join(dataDir, 'igdb-video-progress.json');
 
   if (!supabaseUrl) throw new Error('未設定 NEXT_PUBLIC_SUPABASE_URL（或 SUPABASE_URL）。');
   if (!supabaseKey) throw new Error('讀取需要 NEXT_PUBLIC_SUPABASE_ANON_KEY 或 SUPABASE_SERVICE_ROLE_KEY。');
@@ -482,6 +485,26 @@ export async function runFlow(opts) {
 
   const skipMap = await loadSkipMap(skipPath);
   console.log(`[info] 已知沒影片 ${skipMap.size} 款（按來源記錄，本次會跳過已試過的）。`);
+
+  // 累計進度（刪掉就從頭算）：第幾批、累計已試、累計命中、最後跑到的 slug。
+  let progress = { batches: 0, tried: 0, matched: 0, lastSlug: null, updatedAt: null };
+  try {
+    const parsed = JSON.parse(await readFile(progressPath, 'utf8'));
+    if (parsed && typeof parsed === 'object') {
+      progress = {
+        batches: Number(parsed.batches) || 0,
+        tried: Number(parsed.tried) || 0,
+        matched: Number(parsed.matched) || 0,
+        lastSlug: typeof parsed.lastSlug === 'string' ? parsed.lastSlug : null,
+        updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : null,
+      };
+    }
+  } catch {
+    /* 沒有進度檔就從第 1 批開始算 */
+  }
+  if (progress.batches > 0) {
+    console.log(`[info] 累計進度：第 ${progress.batches} 批，已試 ${progress.tried} 款，命中 ${progress.matched} 款，上次跑到 ${progress.lastSlug ?? '—'}。`);
+  }
   const { games: candidates, skipped } = await readCandidates(
     limit, offset, skipMap, enabledSources, supabaseUrl, supabaseKey,
   );
@@ -697,6 +720,19 @@ export async function runFlow(opts) {
     await saveSkipMap(skipMap, skipPath);
     console.log(`[info] 沒影片名單已更新，共 ${skipMap.size} 款（data/igdb-no-videos.json）。`);
   }
+
+  // ---- 累計進度（每次跑完累加，刪掉就從頭算） ----
+  progress.batches += 1;
+  progress.tried += candidates.length;
+  progress.matched += counts.withVideos;
+  const lastCandidate = candidates[candidates.length - 1];
+  if (lastCandidate?.slug) progress.lastSlug = lastCandidate.slug;
+  progress.updatedAt = new Date().toISOString();
+  await writeFile(progressPath, JSON.stringify(progress, null, 2));
+  const hitRate = progress.tried > 0 ? ((progress.matched / progress.tried) * 100).toFixed(1) : '0';
+  console.log(
+    `[進度] 第 ${progress.batches} 批：累計已試 ${progress.tried} 款，命中 ${progress.matched} 款（命中率 ${hitRate}%），最後跑到 ${progress.lastSlug ?? '—'}。進度檔：data/igdb-video-progress.json`,
+  );
 
   return { counts, fills, noMatch, ambiguous, sqlFiles };
 }
