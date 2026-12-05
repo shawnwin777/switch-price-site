@@ -171,6 +171,9 @@ export default function GameDetailClient({
   // 畫廊（2026-11-26）：封面＋影片（youtube_id）＋截圖（games.screenshots），
   // 封面就是第 0 張，跟著一起輪播。輪播放在封面那個位置（detail-head 左邊），
   // 大小跟封面一樣；點圖片或放大鈕才進全螢幕 viewer。
+  // 影片站內播放（2026-12-05）：點縮圖載入 youtube-nocookie iframe；
+  // 2026-11-15 內嵌曾一直跳 error 153 才改外連，2026-12-04 CSP 已放行
+  // YouTube、2026-12-05 用 Balatro 實測能播，才改回來。
   type GallerySlide =
     | { kind: "cover"; url: string }
     | { kind: "video"; youtubeId: string }
@@ -209,6 +212,16 @@ export default function GameDetailClient({
   const [carouselIndex, setCarouselIndex] = useState(0);
   const [carouselTouchX, setCarouselTouchX] = useState<number | null>(null);
   const [carouselImgFailed, setCarouselImgFailed] = useState(false);
+
+  // 影片站內播放（2026-12-05）：點縮圖才載入 iframe。
+  const [carouselVideoPlaying, setCarouselVideoPlaying] = useState(false);
+  const [viewerVideoPlaying, setViewerVideoPlaying] = useState(false);
+
+  // 切換投影片／開關 viewer 時停掉影片（iframe 卸載即停播）。
+  useEffect(() => {
+    setCarouselVideoPlaying(false);
+    setViewerVideoPlaying(false);
+  }, [carouselIndex, viewerIndex]);
   const carouselSlide = slides[carouselIndex] ?? null;
   const carouselPrev = () =>
     setCarouselIndex((i) => (i - 1 + slides.length) % slides.length);
@@ -285,19 +298,29 @@ export default function GameDetailClient({
         >
           {carouselSlide && carouselSlide.kind === "video" ? (
             <div className="cover-carousel-video">
-              <a
-                href={`https://www.youtube.com/watch?v=${carouselSlide.youtubeId}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                title="在 YouTube 觀看官方介紹影片（新分頁）"
-              >
-                <img
-                  className="cover-carousel-video-thumb"
-                  src={`https://i.ytimg.com/vi/${carouselSlide.youtubeId}/hqdefault.jpg`}
-                  alt="官方介紹影片縮圖"
+              {carouselVideoPlaying ? (
+                <iframe
+                  className="cover-carousel-video-frame"
+                  src={`https://www.youtube-nocookie.com/embed/${carouselSlide.youtubeId}?autoplay=1&rel=0`}
+                  title="官方介紹影片"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                  allowFullScreen
                 />
-                <span className="cover-carousel-play">▶ YouTube 觀看</span>
-              </a>
+              ) : (
+                <button
+                  type="button"
+                  className="cover-carousel-video-btn"
+                  onClick={() => setCarouselVideoPlaying(true)}
+                  aria-label="站內播放官方介紹影片"
+                >
+                  <img
+                    className="cover-carousel-video-thumb"
+                    src={`https://i.ytimg.com/vi/${carouselSlide.youtubeId}/hqdefault.jpg`}
+                    alt="官方介紹影片縮圖"
+                  />
+                  <span className="cover-carousel-play">▶ 站內播放</span>
+                </button>
+              )}
             </div>
           ) : carouselSlide && !carouselImgFailed ? (
             <button
@@ -606,20 +629,39 @@ export default function GameDetailClient({
           >
             {currentSlide.kind === "video" ? (
               <div className="gallery-video">
-                <img
-                  className="gallery-video-thumb"
-                  src={`https://i.ytimg.com/vi/${currentSlide.youtubeId}/hqdefault.jpg`}
-                  alt="官方介紹影片縮圖"
-                />
+                {viewerVideoPlaying ? (
+                  <iframe
+                    className="gallery-video-frame"
+                    src={`https://www.youtube-nocookie.com/embed/${currentSlide.youtubeId}?autoplay=1&rel=0`}
+                    title="官方介紹影片"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                    allowFullScreen
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    className="gallery-video-btn"
+                    onClick={() => setViewerVideoPlaying(true)}
+                    aria-label="站內播放官方介紹影片"
+                  >
+                    <img
+                      className="gallery-video-thumb"
+                      src={`https://i.ytimg.com/vi/${currentSlide.youtubeId}/hqdefault.jpg`}
+                      alt="官方介紹影片縮圖"
+                    />
+                    <span className="gallery-play-btn">
+                      ▶ 站內播放官方介紹影片
+                    </span>
+                  </button>
+                )}
                 <a
-                  className="gallery-play-btn"
+                  className="muted"
                   href={`https://www.youtube.com/watch?v=${currentSlide.youtubeId}`}
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  ▶ 在 YouTube 觀看官方介紹影片
+                  在 YouTube 觀看
                 </a>
-                <p className="muted">影片在 YouTube 播放（新分頁，不內嵌）。</p>
               </div>
             ) : imgFailed ? (
               <p className="gallery-error">圖片載入失敗</p>

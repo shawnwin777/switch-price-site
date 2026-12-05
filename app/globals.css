@@ -1849,6 +1849,26 @@ a.home-about-donate-btn:hover {
   text-decoration: none;
 }
 
+.gallery-video-btn {
+  align-items: center;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 0;
+  width: 100%;
+}
+
+.gallery-video-frame {
+  aspect-ratio: 16 / 9;
+  border: 0;
+  border-radius: var(--radius);
+  display: block;
+  width: 100%;
+}
+
 .gallery-error {
   color: #fff;
   font-size: 16px;
@@ -1924,11 +1944,22 @@ a.home-about-donate-btn:hover {
   width: 100%;
 }
 
-.cover-carousel-video a {
+.cover-carousel-video-btn {
+  background: none;
+  border: 0;
+  cursor: pointer;
   display: block;
+  padding: 0;
   position: relative;
-  text-decoration: none;
-  width: 80%;
+  width: 100%;
+}
+
+.cover-carousel-video-frame {
+  aspect-ratio: 16 / 9;
+  border: 0;
+  border-radius: var(--radius);
+  display: block;
+  width: 100%;
 }
 
 .cover-carousel-video-thumb {
