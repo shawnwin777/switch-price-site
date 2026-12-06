@@ -53,6 +53,10 @@ import {
   type NewReleasesPageResult,
   type UpcomingPageResult,
 } from "./data";
+import {
+  fetchBestsellersPublic,
+  type BestsellersResult,
+} from "./bestsellers";
 
 /** 公開資料快取時間：1 小時（價格每小時更新一次即可；見任務說明）。 */
 export const CACHE_REVALIDATE_SECONDS = 3600;
@@ -732,6 +736,28 @@ export const getCachedNewReleasesPage = unstable_cache(
   },
   ["new-releases-page-v1"],
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["new-releases"] }
+);
+
+/** 熱門遊戲（/bestsellers，2026-12-06）：美國 Nintendo eShop 暢銷榜
+ *  前 30 名＋DB 比對結果，整包快取（榜單每天變、1 小時重抓一次；
+ *  抓榜單是外部 fetch，fetch 端已下 cache: "no-store"，重抓才新鮮）。
+ *  失敗（unavailable）或比對到 0 款時拋錯、不快取空結果，頁面端
+ *  try/catch 接住後顯示「目前抓不到榜單」（跟準備上市／新上市同一套
+ *  做法）；比對到部分款是正常結果（誠實顯示比對到的款數），直接快取。
+ *  key 單獨開 bestsellers-v1；fetchedAt 一起快取，頁面顯示榜單更新時間。 */
+export const getCachedBestsellers = unstable_cache(
+  async (hideAdult = true): Promise<BestsellersResult> => {
+    const result = await fetchBestsellersPublic(
+      createPublicClient(),
+      hideAdult
+    );
+    if (result.unavailable || result.matchedTotal === 0) {
+      throw new Error("熱門遊戲查詢失敗（暢銷榜抓不到或比對到 0 款）");
+    }
+    return result;
+  },
+  ["bestsellers-v1"],
+  { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["bestsellers"] }
 );
 
 /** 歷史低價列表頁（/historical-low）：目前最低價 = 歷史低價的遊戲，

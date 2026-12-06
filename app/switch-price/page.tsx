@@ -10,6 +10,7 @@ import {
   type HomeSortKey,
 } from "@/lib/data";
 import {
+  getCachedBestsellers,
   getCachedGamesPagePublic,
   getCachedHistoricalLowPage,
   getCachedLatestFx,
@@ -195,6 +196,7 @@ export default async function HomePage({
     upcoming,
     historicalLow,
     newReleases,
+    bestsellers,
     limitedTimeFree,
   ] = await Promise.all([
     getCachedGamesPagePublic({
@@ -238,6 +240,16 @@ export default async function HomePage({
     // 顯示「資料準備中」，不能拖垮整面牆。
     getCachedNewReleasesCount(hideAdult).catch(() => ({
       total: 0,
+      unavailable: true,
+    })),
+    // 熱門遊戲快捷卡數字（2026-12-06）：美國暢銷榜前 30 名比對到的
+    // 款數；失敗時顯示「資料準備中」，不能拖垮整面牆。
+    getCachedBestsellers(hideAdult).catch(() => ({
+      items: [],
+      chartTotal: 0,
+      matchedTotal: 0,
+      fetchedAt: "",
+      source: "",
       unavailable: true,
     })),
     // 限時免費（2026-12-04）：原價 > 0、現價 0、有未來截止日；
@@ -326,6 +338,16 @@ export default async function HomePage({
               : newReleases.total > 0
                 ? `${newReleases.total} 款最近 30 天上市`
                 : "目前沒有新上市的遊戲"}
+          </div>
+        </Link>
+        <Link href="/bestsellers" className="feature-card">
+          <div className="feature-card-title">🏆 熱門遊戲</div>
+          <div className="feature-card-sub">
+            {bestsellers.unavailable
+              ? "資料準備中"
+              : bestsellers.matchedTotal > 0
+                ? `美國暢銷榜 · 共 ${bestsellers.matchedTotal} 款上榜`
+                : "目前抓不到暢銷榜"}
           </div>
         </Link>
         <Link href="/upcoming" className="feature-card">
