@@ -12,6 +12,7 @@ import {
 import {
   getCachedBestsellers,
   getCachedGamesPagePublic,
+  getCachedGenreCounts,
   getCachedHistoricalLowPage,
   getCachedLatestFx,
   getCachedLatestPriceUpdate,
@@ -30,6 +31,7 @@ import {
   visibleScopeString,
 } from "@/lib/countries";
 import { isAdminEmail } from "@/lib/admin";
+import { GENRE_ORDER, isGenreCategory } from "@/lib/genre";
 import { ADULT_COOKIE_NAME, isShowAdultCookieValue } from "@/lib/adult-filter";
 import HomeClient from "@/components/HomeClient";
 import LimitedTimeFreeSection, {
@@ -101,6 +103,12 @@ function parseParams(searchParams: SearchParams) {
     // 語言篩選 ?lang=（2026-12-06）：trad=繁體中文、simp=簡體中文。
     // 編碼與 lib/data.ts 的 LangFilter、RPC v6 的 p_lang 同步。
     lang: lang === "trad" || lang === "simp" ? (lang as "trad" | "simp") : undefined,
+    // 類型篩選 ?genre=（2026-12-06）：值必須是 lib/genre.ts 的固定分類
+    // 之一（GENRE_ORDER），非法值退回不過濾。編碼與 lib/data.ts 的
+    // GenreFilter、RPC v8 的 p_genre 同步。
+    genre: isGenreCategory(first(searchParams.genre) ?? "")
+      ? (first(searchParams.genre) as (typeof GENRE_ORDER)[number])
+      : undefined,
     // 新上市篩選 ?new=1（2026-12-06）：只列最近 30 天內上市的遊戲。
     // 編碼與 lib/data.ts 的 newRelease、RPC v7 的 p_new_release 同步。
     newRelease: first(searchParams.new) === "1",
@@ -132,6 +140,7 @@ function toSearchParams(params: HomePageParams): URLSearchParams {
   if (params.demo != null) sp.set("demo", String(params.demo));
   if (params.players != null) sp.set("players", String(params.players));
   if (params.lang) sp.set("lang", params.lang);
+  if (params.genre) sp.set("genre", params.genre);
   if (params.newRelease) sp.set("new", "1");
   if (params.country) sp.set("country", params.country);
   if (params.sort !== "deals") sp.set("sort", params.sort);
@@ -198,6 +207,7 @@ export default async function HomePage({
     newReleases,
     bestsellers,
     limitedTimeFree,
+    genreCounts,
   ] = await Promise.all([
     getCachedGamesPagePublic({
       ...params,
@@ -259,6 +269,12 @@ export default async function HomePage({
       cookieVisible ?? undefined,
       hideAdult
     ).catch(() => []),
+    // 各類型款數（2026-12-06，牆面「類型」chips 的數字用）：失敗
+    // （多半是 RPC genre_counts 還沒套用 v8）時回 null，牆面不顯示
+    // 「類型」篩選列，不能拖垮整面牆。
+    getCachedGenreCounts(hideAdult, cookieVisible ?? undefined).catch(
+      () => null
+    ),
   ]);
   // 個人狀態即時補上（快取裡沒有個人資料）。
   const page = {
@@ -277,6 +293,7 @@ export default async function HomePage({
     params.demo != null ||
     params.players != null ||
     params.lang != null ||
+    params.genre != null ||
     params.newRelease ||
     Boolean(params.country) ||
     params.onlySale ||
@@ -395,6 +412,7 @@ export default async function HomePage({
         totalPages={page.totalPages}
         loadError={pageRes.error ?? null}
         filters={params}
+        genreCounts={genreCounts?.counts ?? null}
         productTypes={productTypes}
         loggedInUserId={user?.id ?? null}
         isAdmin={isAdminEmail(user?.email)}

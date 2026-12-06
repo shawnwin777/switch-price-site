@@ -1,5 +1,10 @@
 // 各區官方遊戲清單抓取器 + 目錄同步的純函式（不碰 DB，可單元驗算）。
 //
+// 類型歸一化見 lib/genre.ts（2026-12-06）：四個官網來源都有逐遊戲
+// 的類型欄位（NA gameGenres、EU game_categories_txt、JP genre、
+// AU genre），解析時直接歸一化成繁中固定分類寫進條目。
+import { normalizeGenreValue } from "./genre";
+//
 // 背景：使用者要求「網頁自主更新、自己串聯」——每日更新不能再靠手動跑
 // 種子腳本把新遊戲灌進目錄。本模組是全自動更新的第一半：
 //   (a) 自己去抓各區官方遊戲清單（每區一個抓取器，來源可插拔）；
@@ -47,7 +52,10 @@ export interface CatalogListEntry {
    *  system_names_txt、NA／AU Algolia 的 platform／console；
    *  JP XML 與台港清單一律視為 Switch）。 */
   platform?: "Switch" | "Switch 2" | null;
-  /** 遊戲類型（只有 AU Algolia 命中帶 genre；其他來源沒有）。 */
+  /** 遊戲類型（歸一化後的繁中逗號串，見 lib/genre.ts）：
+   *  NA Algolia gameGenres[].code、EU Solr game_categories_txt、
+   *  JP search.json genre、AU Algolia genre——四個官網來源都有類型
+   *  （2026-12-06 實查）；台灣官方目錄沒有類型欄位。 */
   genre?: string | null;
   /** 項目種類：game＝遊戲本體才會進目錄；dlc／bundle／upgrade 由各來源
    *  的編號前綴（NA 7005／7007、EU nsuid_txt、JP id 含 "_"）判斷，
@@ -370,6 +378,14 @@ export function parseNaAlgoliaHits(hits: unknown[]): CatalogListEntry[] {
       country: "US",
       source: "na-algolia",
       platform: platformFromText(asStr(h?.platform)),
+      // 類型（2026-12-06）：gameGenres[].code 歸一化成繁中固定分類
+      // （例：PARTY,RACING → 競速,派對）；沒有時留 null。
+      genre: normalizeGenreValue(
+        ((h?.gameGenres ?? []) as { code?: unknown }[])
+          .map((g) => asStr(g?.code))
+          .filter(Boolean)
+          .join(",")
+      ),
       productKind: kind,
       coverUrl,
       storePrice:
@@ -560,6 +576,11 @@ export function parseEuSolrDocs(docs: unknown[]): CatalogListEntry[] {
       source: "eu-solr",
       productCode,
       platform,
+      // 類型（2026-12-06）：game_categories_txt（小寫 slug，如
+      // action,shooter）歸一化成繁中固定分類；沒有時留 null。
+      genre: normalizeGenreValue(
+        asStrArray(d?.game_categories_txt).join(",")
+      ),
       salesDate: released ? released.slice(0, 10) : null,
       // 16:9 主視覺（本站卡片就是 16:9 框）；Solr 抓取時需列入 fl 欄位。
       coverUrl: asStr(d?.image_url_h16x9_s) || null,
@@ -636,6 +657,10 @@ export function parseJpSearchItems(items: unknown[]): CatalogListEntry[] {
       source: "jp-search",
       icode: asStr(it?.icode) || null,
       platform,
+      // 類型（2026-12-06）：genre 是日文逗號串（如
+      // アクション,アドベンチャー），歸一化成繁中固定分類；
+      // DLC 列此欄是 null（但 DLC 已被 7001 過濾掉，不會進來）。
+      genre: normalizeGenreValue(asStr(it?.genre)),
       salesDate: asStr(it?.sdate) || null,
       coverUrl,
       productKind: "game",
@@ -677,7 +702,8 @@ function parseRawNumber(raw: unknown): number | null {
 
 /** AU Algolia 命中 → 條目（index prod_games_and_products，1,707 筆精選子集）。
  *  只取 objectType=game 且 nsuid 為 7001 開頭者；命中帶 genre
- *  （目前唯一帶 genre 的來源）與 date_timestamp（Unix 秒）。 */
+ *  （2026-12-06 起四個來源都有類型，見 CatalogListEntry.genre）
+ *  與 date_timestamp（Unix 秒）。 */
 export function parseAuAlgoliaHits(hits: unknown[]): CatalogListEntry[] {
   const out: CatalogListEntry[] = [];
   const seen = new Set<string>();
@@ -694,7 +720,9 @@ export function parseAuAlgoliaHits(hits: unknown[]): CatalogListEntry[] {
       country: "AU",
       source: "au-algolia",
       platform: platformFromText(asStr(h?.console)),
-      genre: asStr(h?.genre) || null,
+      // 類型（2026-12-06）：genre 是陣列（如 ["Action","Adventure"]），
+      // asStr 會併成逗號串，再歸一化成繁中固定分類。
+      genre: normalizeGenreValue(asStr(h?.genre)),
       salesDate: ts ? new Date(ts * 1000).toISOString().slice(0, 10) : null,
       productKind: kindFromNsuid(nsuid),
     });
@@ -1197,8 +1225,8 @@ export async function fetchNaAlgoliaPages(
 }
 
 /** EU Solr 分頁：/en/ select，fq=type:GAME＋nsuid_txt:*，rows=1000。
- *  fl 含人數三段（players_from/to_*_i）與語言（language_availability），
- *  供 parseEuSolrDocs 解析（2026-12-04）。 */
+ *  fl 含人數三段（players_from/to_*_i）、語言（language_availability）
+ *  與類型（game_categories_txt，2026-12-06），供 parseEuSolrDocs 解析。 */
 export async function fetchEuSolrPages(
   startPage: number,
   pageCount: number
@@ -1207,7 +1235,7 @@ export async function fetchEuSolrPages(
     const url =
       `https://search.nintendo-europe.com/en/select?q=*&fq=type%3AGAME` +
       `&fq=nsuid_txt%3A*&rows=${EU_PAGE_SIZE}&start=${page * EU_PAGE_SIZE}` +
-      `&wt=json&fl=title,nsuid_txt,product_code_txt,system_names_txt,dates_released_dts,image_url_h16x9_s,players_from_local_i,players_to_local_i,players_from_system_i,players_to_system_i,players_from_online_i,players_to_online_i,language_availability`;
+      `&wt=json&fl=title,nsuid_txt,product_code_txt,system_names_txt,dates_released_dts,image_url_h16x9_s,players_from_local_i,players_to_local_i,players_from_system_i,players_to_system_i,players_from_online_i,players_to_online_i,language_availability,game_categories_txt`;
     const { ok, status, text } = await fetchTextRetry(url);
     if (!ok) throw new Error(`EU Solr HTTP ${status}（start=${page * EU_PAGE_SIZE}）`);
     const data = JSON.parse(text) as {
@@ -1411,7 +1439,7 @@ export const CATALOG_SOURCES: CatalogSourceDef[] = [
   {
     id: "au-algolia",
     country: "AU",
-    label: "澳洲 Algolia（精選子集 1,713 筆，唯一帶 genre 的來源：發售年份 14 切片）",
+    label: "澳洲 Algolia（精選子集 1,713 筆，發售年份 14 切片）",
     status: "active",
     fetch: () => fetchSourcePages("au-algolia", 0, PAGE_CAP["au-algolia"]).then(toSourceResult),
     fetchPaged: (startPage, pageCount) => fetchAuAlgoliaPages(startPage, pageCount),
@@ -1580,6 +1608,9 @@ export interface ExistingGameLite {
    *  回填時以此判斷該遊戲需不需要補（見 planCatalogSync 的
    *  maybeFillExistingPlayersLang）。 */
   players_lang_source?: string | null;
+  /** 遊戲類型（歸一化後的繁中逗號串，見 lib/genre.ts；null＝尚未填過，
+   *  回填時以此判斷該遊戲需不需要補，見 maybeFillExistingGenre）。 */
+  genre?: string | null;
 }
 
 export interface ExistingRegionId {
@@ -1661,6 +1692,11 @@ export interface CatalogSyncPlan {
     players_lang_source: string;
     is_multiplayer: boolean | null;
   }[];
+  /** 已在庫、genre 目前為 null（尚未填過類型）的遊戲，補上來源條目的
+   *  類型（2026-12-06）。只在為空時寫（寫庫時有 .is("genre", null)
+   *  守衛，絕不覆蓋已有值；回填腳本寫過的遊戲也不會被同步蓋掉）。
+   *  條目的 genre 在解析時已歸一化成繁中固定分類（見 lib/genre.ts）。 */
+  genreFills: { gameId: string; slug: string; genre: string }[];
   /** 需人工看一眼的項目（標題撞名、疑似 DLC 等）：不自動寫入、不擋同步。 */
   needsReview: { slug: string; title: string; reason: string }[];
   /** 衝突（同名不同編號等）：本次跳過、只記錄。 */
@@ -1705,6 +1741,8 @@ export interface CatalogSyncPlan {
     newFromNonJp: number;
     titleIdFills: number;
     coverFills: number;
+    /** 類型回填列入數（2026-12-06）：本次計畫裡 genreFills 的筆數。 */
+    genreFills: number;
     /** 非遊戲項目（DLC／組合包／升級包）跳過數：只計數、不進目錄。 */
     skippedNonGame: number;
   };
@@ -1749,15 +1787,16 @@ export interface CatalogSyncPlan {
  *     publisher（JP XML 的 MakerName；其他來源沒有 → null）、
  *     cover_url（JP XML 的 ScreenshotImgURL；其他來源用佔位圖）、
  *     platform（完整來源的 hard／system_names／console；JP XML 與台港
- *     清單一律視為 Switch）、genre（只有 AU Algolia 命中帶 genre）、
+ *     清單一律視為 Switch）、genre（條目的 genre，2026-12-06 起四個
+ *     官網來源都有類型，解析時已歸一化成繁中固定分類）、
  *     release_date（條目的 salesDate：JP 搜尋 API sdate、EU Solr
  *     dates_released_dts、JP XML SalesDate、AU Algolia date_timestamp；
  *     TW/HK 清單沒有 → null，等回填腳本或日後來源補）、
  *     product_type（NSUID 前綴定：7005→dlc、7007→bundle，其餘→game，
  *     見 productTypeFromNsuid；TW/HK 清單不帶 productKind，全靠這裡守衛）、
  *     has_demo = 0。
- *   - 填不了（留 null，等人工或日後來源補）：genre（除 AU 子集外沒有來源）、
- *     youtube_id、中文名（台港清單只覆蓋約 342 款，其餘新遊戲的 title_zh
+ *   - 填不了（留 null，等人工或日後來源補）：youtube_id、中文名
+ *     （台港清單只覆蓋約 342 款，其餘新遊戲的 title_zh
  *     是日文／英文原文）、publisher（除 JP XML 外沒有來源）、封面
  *     （除 JP XML 外沒有來源，新遊戲多半是佔位圖）。
  *   - DLC／組合包／升級包：完整來源用編號前綴區分（NA 7005／7007、
@@ -1880,6 +1919,7 @@ export function planCatalogSync(
     coverFills: [],
     releaseDateFills: [],
     playersLangFills: [],
+    genreFills: [],
     needsReview: [],
     conflicts: [],
     storefrontPrices: [],
@@ -1895,6 +1935,7 @@ export function planCatalogSync(
       newFromNonJp: 0,
       titleIdFills: 0,
       coverFills: 0,
+      genreFills: 0,
       skippedNonGame: 0,
     },
   };
@@ -1932,6 +1973,22 @@ export function planCatalogSync(
     // 後到的跳過（JP 先跑，語言分得開，優先）。
     if (plan.playersLangFills.some((f) => f.gameId === g.id)) return;
     plan.playersLangFills.push({ gameId: g.id, slug: g.slug, ...pl });
+  };
+  /** 已在庫遊戲的類型回填（2026-12-06）：該遊戲 genre 為 null
+   *  （尚未填過）且條目有歸一化後的類型時，才列入 genreFills；寫庫時
+   *  另有 .is("genre", null) 守衛（回填腳本先寫過的不會被同步蓋掉）。
+   *  同一遊戲在同一輪可能被多個條目命中（JP＋NA＋EU）：先列入的勝出，
+   *  後到的跳過（JP 先跑；NA 的類型覆蓋最全，JP 沒有時 NA 再補——
+   *  但同一輪裡先到的條目已經列入時，後到的不再覆蓋）。 */
+  const maybeFillExistingGenre = (
+    g: ExistingGameLite,
+    e: CatalogListEntry
+  ) => {
+    if (g.genre != null && g.genre !== "") return;
+    if (!e.genre) return;
+    if (plan.genreFills.some((f) => f.gameId === g.id)) return;
+    plan.genreFills.push({ gameId: g.id, slug: g.slug, genre: e.genre });
+    plan.stats.genreFills++;
   };
 
   // JP 新遊戲候選：key = JP title_id（寫庫後要把 TW/HK 編號掛上去）。
@@ -2041,6 +2098,7 @@ export function planCatalogSync(
     if (existing) {
       plan.stats.matchedByTitleId++;
       maybeFillExistingPlayersLang(existing, e);
+      maybeFillExistingGenre(existing, e);
       if (
         (!existing.cover_url ||
           existing.cover_url === "/covers/placeholder.svg") &&
@@ -2089,6 +2147,7 @@ export function planCatalogSync(
       if (!g.title_id) {
         plan.titleIdFills.push({ gameId: g.id, slug: g.slug, title_id: e.titleId });
         maybeFillExistingPlayersLang(g, e);
+        maybeFillExistingGenre(g, e);
         if (
           (!g.cover_url || g.cover_url === "/covers/placeholder.svg") &&
           e.coverUrl
@@ -2211,6 +2270,7 @@ export function planCatalogSync(
       plan.stats.matchedByRegionId++;
       const g = gameById.get(existingGameId);
       if (g) maybeFillExistingPlayersLang(g, e);
+      if (g) maybeFillExistingGenre(g, e);
       if (g && !g.release_date && e.salesDate) {
         plan.releaseDateFills.push({
           gameId: g.id,

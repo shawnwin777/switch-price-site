@@ -285,6 +285,8 @@ export interface CatalogSyncSummary {
   /** 本次補上的人數／語言筆數（只補 players_lang_source 為空的遊戲；
    *  2026-12-04）。 */
   players_lang_filled: number;
+  /** 本次補上的類型筆數（只補 genre 為空的遊戲；2026-12-06）。 */
+  genre_filled: number;
   region_ids_upserted: number;
   /** 外國匯入是否啟用（prices.verified 欄位存在才 true；false 時 NA／EU
    *  條目本次跳過、NA／EU 游標不推進，等 migration 跑完自動恢復）。 */
@@ -515,7 +517,7 @@ export async function runCatalogSync(
   const hasPriceCountriesColumn = await probeGamesColumn(admin, "price_countries");
   const hasPlayersLangColumn = await probeGamesColumn(admin, "players_lang_source");
   const gameColumns =
-    "id, slug, title_id, title_zh, title_en, cover_url, historical_low_twd" +
+    "id, slug, title_id, title_zh, title_en, cover_url, historical_low_twd, genre" +
     (hasReleaseDateColumn ? ", release_date" : "") +
     (hasPriceCountriesColumn ? ", price_countries" : "") +
     (hasPlayersLangColumn ? ", players_lang_source" : "");
@@ -615,6 +617,7 @@ export async function runCatalogSync(
     cover_filled: 0,
     release_date_filled: 0,
     players_lang_filled: 0,
+    genre_filled: 0,
     region_ids_upserted: 0,
     foreign_import_enabled: hasVerifiedColumn,
     price_countries_updated: 0,
@@ -803,6 +806,23 @@ export async function runCatalogSync(
       } else {
         summary.players_lang_filled++;
       }
+    }
+  }
+
+  // ---- 4b-4. 類型回填（2026-12-06；只在 genre 為空時寫，絕不覆蓋已有值
+  // ——回填腳本先寫過的遊戲不會被同步蓋掉；DB 舊的原始值（如
+  // "Action,Adventure"）不為空，同步不動它，歸一化由回填腳本／
+  // v8 migration 處理）。
+  for (const fill of plan.genreFills) {
+    const { error } = await admin
+      .from("games")
+      .update({ genre: fill.genre })
+      .eq("id", fill.gameId)
+      .is("genre", null);
+    if (error) {
+      errors.push({ stage: "genre_fill", message: `${fill.slug}：${error.message}` });
+    } else {
+      summary.genre_filled++;
     }
   }
 

@@ -34,6 +34,7 @@ import type { GameWithPrices } from "./types";
 import {
   fetchGamesPagePublicCore,
   fetchGamePublicCore,
+  fetchGenreCountsPublic,
   fetchHistoricalLowPagePublic,
   fetchLimitedTimeFreePublic,
   fetchNearLowPagePublic,
@@ -46,6 +47,7 @@ import {
   getRanking,
   type GamesPagePublicArgs,
   type GamesPageResult,
+  type GenreCountsResult,
   type HistoricalLowPageResult,
   type LimitedTimeFreeGame,
   type NearLowPageResult,
@@ -716,6 +718,30 @@ export const getCachedNewReleasesCount = unstable_cache(
   },
   ["new-releases-count-v2"],
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["new-releases-count"] }
+);
+
+/** 各類型款數（牆面「類型」chips 的數字用，2026-12-06）。
+ *  失敗（unavailable，多半是 RPC genre_counts 還沒套用 v8）時拋錯、
+ *  不快取空結果，頁面端接住後不顯示「類型」篩選列（跟新上市總數
+ *  同一套做法）。key 單獨開，不跟牆面列表共用；visibleCountries
+ *  是參數的一部分，不同可見國家不會共用同一份快取。 */
+export const getCachedGenreCounts = unstable_cache(
+  async (
+    hideAdult = true,
+    visibleCountries?: string[] | "ALL"
+  ): Promise<GenreCountsResult> => {
+    const result = await fetchGenreCountsPublic(
+      createPublicClient(),
+      hideAdult,
+      visibleCountries
+    );
+    if (result.unavailable) {
+      throw new Error("類型款數查詢失敗（RPC genre_counts 尚未套用）");
+    }
+    return result;
+  },
+  ["genre-counts-v1"],
+  { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["genre-counts"] }
 );
 
 /** 新上市列表頁（/new-releases，單一索引查詢，快取整頁結果）。

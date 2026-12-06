@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createSupabaseBrowserClient } from "@/lib/supabase-client";
 import { type GamesPageFilters } from "@/lib/data";
+import { GENRE_ORDER, type GenreCategory } from "@/lib/genre";
 import { pageWindow } from "@/lib/pagination";
 import {
   COUNTRIES,
@@ -56,6 +57,7 @@ export default function HomeClient({
   totalPages,
   loadError,
   filters,
+  genreCounts,
   productTypes,
   loggedInUserId,
   isAdmin,
@@ -70,6 +72,10 @@ export default function HomeClient({
    *  空狀態改顯示「資料載入失敗」，見下方）。 */
   loadError?: string | null;
   filters: HomeFilters;
+  /** 各類型款數（牆面「類型」chips 的數字用，2026-12-06）。
+   *  null = RPC genre_counts 還沒套用（v8）或查詢失敗，整列不顯示；
+   *  只有款數 > 0 的分類才出現在 chips 裡。 */
+  genreCounts: Partial<Record<GenreCategory, number>> | null;
   productTypes: string[];
   loggedInUserId: string | null;
   isAdmin: boolean;
@@ -238,6 +244,7 @@ export default function HomeClient({
     if (f.demo != null) sp.set("demo", String(f.demo));
     if (f.players != null) sp.set("players", String(f.players));
     if (f.lang) sp.set("lang", f.lang);
+    if (f.genre) sp.set("genre", f.genre);
     if (f.newRelease) sp.set("new", "1");
     if (f.country) sp.set("country", f.country);
     if (f.sort && f.sort !== "deals") sp.set("sort", f.sort);
@@ -457,6 +464,36 @@ export default function HomeClient({
             ))}
           </div>
         </div>
+
+        {genreCounts != null &&
+          GENRE_ORDER.some((c) => (genreCounts[c] ?? 0) > 0) && (
+            <div className="filter-row">
+              <div className="filter-group">
+                <span>類型</span>
+                <button
+                  type="button"
+                  className={`chip ${!filters.genre ? "active" : ""}`}
+                  onClick={() => applyFilter({ genre: undefined })}
+                >
+                  全部
+                </button>
+                {GENRE_ORDER.filter((c) => (genreCounts[c] ?? 0) > 0).map(
+                  (c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      className={`chip ${
+                        filters.genre === c ? "active" : ""
+                      }`}
+                      onClick={() => applyFilter({ genre: c })}
+                    >
+                      {c}（{(genreCounts[c] ?? 0).toLocaleString("en-US")}）
+                    </button>
+                  )
+                )}
+              </div>
+            </div>
+          )}
 
         <div className="filter-row">
           <div className="filter-group">

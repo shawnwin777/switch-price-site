@@ -5,6 +5,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { PostgrestFilterBuilder } from "@supabase/postgrest-js";
 import { taipeiDateKey } from "./format";
+import { GENRE_ORDER, isGenreCategory, type GenreCategory } from "./genre";
 import { DEMO_PG_PATTERN, isDemoTitle, isPornGame, isPornTitle } from "./adult-filter";
 import type {
   CollectedOnSale,
@@ -183,6 +184,12 @@ export type PlayersFilter = 1 | 2 | 4 | 5;
  *  games_page_deals_order v6 的 p_lang 同步。 */
 export type LangFilter = "trad" | "simp";
 
+/** 牆面類型篩選（?genre=，2026-12-06）：值是 lib/genre.ts 的固定分類
+ *  之一（例：動作、角色扮演），可分享、分頁保留。編碼與
+ *  app/switch-price/page.tsx 的 parseParams、RPC
+ *  games_page_deals_order v8 的 p_genre 同步。 */
+export type GenreFilter = GenreCategory;
+
 export interface GamesPageFilters {
   q?: string;
   platform?: string;
@@ -208,6 +215,12 @@ export interface GamesPageFilters {
    *  編碼與 app/switch-price/page.tsx 的 parseParams、RPC
    *  games_page_deals_order v6 的 p_lang 同步。 */
   lang?: LangFilter;
+  /** 類型篩選 ?genre=（2026-12-06，牆面「類型」chips）：
+   *  只列 genre 含該分類的遊戲（genre 是歸一化後的繁中逗號串，
+   *  見 lib/genre.ts；例：?genre=動作）。沒類型資料的遊戲不出現。
+   *  編碼與 app/switch-price/page.tsx 的 parseParams、RPC
+   *  games_page_deals_order v8 的 p_genre 同步。 */
+  genre?: GenreFilter;
   /** 新上市篩選 ?new=1（2026-12-06，牆面「新上市」chips＋首頁快捷卡）：
    *  只列 release_date 在最近 30 天內（含今天，台北日期）的遊戲；
    *  未來上市不算。語意與 lib/deals-carousel.ts 的 isNewRelease 完全
@@ -411,6 +424,14 @@ function buildFilteredGamesQuery(
   // 重建時由 g.* 展開帶入，兩邊都有（2026-12-06 線上驗過），不用退回邏輯。
   if (opts.lang === "trad") query.eq("has_chinese_trad", true);
   else if (opts.lang === "simp") query.eq("has_chinese_simp", true);
+  if (opts.genre) {
+    // 類型篩選（2026-12-06，見 GamesPageFilters.genre）：genre 是
+    // 歸一化後的繁中逗號串（見 lib/genre.ts，照 GENRE_ORDER 排序），
+    // 沒有任何一個分類是另一個分類的子字串，所以 ilike 以逗號串比對
+    // 就等於「含該分類」；分類名由伺服器端對照 GENRE_ORDER 驗證過，
+    // 不能含 % 或 _。沒類型資料的遊戲不出現。
+    query.ilike("genre", `%${opts.genre}%`);
+  }
   // 新上市篩選（2026-12-06 ?new=1）：release_date 在最近 30 天內
   // （含今天，台北日期）；未來上市不算。視窗與 lib/deals-carousel.ts
   // 的 isNewRelease 完全一致（見檔尾 newReleaseWindow）；view 是
@@ -581,6 +602,10 @@ export interface GamesPagePublicArgs {
    *  語義見 GamesPageFilters.lang；可序列化、是 unstable_cache key
    *  的一部分，不同篩選不會共用同一份快取。 */
   lang?: LangFilter;
+  /** 類型篩選 ?genre=（2026-12-06）：值是 lib/genre.ts 的固定分類。
+   *  語義見 GamesPageFilters.genre；可序列化、是 unstable_cache key
+   *  的一部分，不同篩選不會共用同一份快取。 */
+  genre?: GenreFilter;
   /** 新上市篩選 ?new=1（2026-12-06）：只列最近 30 天內上市的遊戲。
    *  語義見 GamesPageFilters.newRelease；可序列化、是 unstable_cache
    *  key 的一部分，不同篩選不會共用同一份快取。 */
@@ -772,6 +797,14 @@ async function fetchDealsOrderIds(
     // 沒傳（undefined）也視為隱藏——安全預設。
     p_hide_adult: args.hideAdult !== false,
   };
+  // 2026-12-06：類型篩選（RPC v8 加的參數，見 migration
+  // 20261206_games_page_deals_order_v8_genre.sql）。只在篩選開啟時
+  // 才傳——DB 還在 v7（或更舊）時多一個參數會讓整個 RPC 呼叫報錯；
+  // 平常（沒開類型）不傳，牆面預設查詢完全不受影響。傳了但 DB 還
+  // 沒套用 v8 時此呼叫報錯→回 null→退回 view 排序，view 那條路也在
+  // buildFilteredGamesQuery 過濾類型，套用前後篩選都不會漏、首頁
+  // 不會 500（跟 v5 人數／v6 語言／v7 新上市參數同一套退回邏輯）。
+  if (args.genre) rpcParams.p_genre = args.genre;
   if (args.newRelease) rpcParams.p_new_release = true;
   const { data, error } = await db.rpc("games_page_deals_order", rpcParams);
   if (error) {
@@ -2361,6 +2394,63 @@ export async function fetchNewReleasesCountPublic(
     return { total: 0, unavailable: true };
   }
   return { total: count ?? 0, unavailable: false };
+}
+
+// ============================================================================
+// 類型款數（牆面「類型」chips，2026-12-06）
+// ----------------------------------------------------------------------------
+// 走 RPC genre_counts（見 migration
+// 20261206_games_page_deals_order_v8_genre.sql）：把 genre 逗號串拆開
+// 計數——PostgREST 沒辦法做 string_to_array＋unnest 的分組統計。
+// 計數範圍跟牆面一致：未具名排除、可見國家有價（跟 RPC 排序同一條
+// vis_prices 規則）、色情遊戲預設隱藏；但不套用平台／搜尋／人數／
+// 語言等其他篩選（跟首頁快捷卡一樣是全域數字，點進去後疊加其他篩選
+// 總數會再變小）。v8 還沒套用時 RPC 不存在→unavailable，牆面不顯示
+// 「類型」篩選列（類型值也還沒回填歸一化，篩了也對不上）。
+// ============================================================================
+
+export interface GenreCountsResult {
+  counts: Partial<Record<GenreCategory, number>>;
+  /** RPC genre_counts 還不存在或查詢失敗（牆面不顯示「類型」列用）。 */
+  unavailable: boolean;
+}
+
+/** 各類型款數（牆面「類型」chips 的數字用）。 */
+export async function fetchGenreCountsPublic(
+  db: SupabaseClient,
+  hideAdult = true,
+  visibleCountries?: string[] | "ALL"
+): Promise<GenreCountsResult> {
+  const pCountries =
+    visibleCountries === "ALL" || visibleCountries === undefined
+      ? null
+      : visibleCountries.length > 0
+        ? visibleCountries
+        : null;
+  const { data, error } = await db.rpc("genre_counts", {
+    p_countries: pCountries,
+    p_hide_adult: hideAdult,
+  });
+  if (error) {
+    console.warn(
+      "[data] 類型款數查詢失敗（RPC genre_counts 尚未套用？）：",
+      error.message
+    );
+    return { counts: {}, unavailable: true };
+  }
+  const counts: Partial<Record<GenreCategory, number>> = {};
+  if (Array.isArray(data)) {
+    for (const row of data as { genre?: unknown; count?: unknown }[]) {
+      if (
+        typeof row?.genre === "string" &&
+        isGenreCategory(row.genre) &&
+        typeof row?.count === "number"
+      ) {
+        counts[row.genre] = row.count;
+      }
+    }
+  }
+  return { counts, unavailable: false };
 }
 
 export interface NewReleasesPageResult {

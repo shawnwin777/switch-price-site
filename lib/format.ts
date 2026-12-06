@@ -233,9 +233,10 @@ export function cardPlayersLabel(g: {
   return null;
 }
 
-/** 類型小標籤顯示（2026-12-06）：DB 的 genre 是原始值（英文大小寫不一、
- *  有的用逗號併多個，如 ACTION,ADVENTURE,PUZZLE），卡片／詳情頁只顯示
- *  第一個、太長截斷加 …，原始值不動。 */
+/** 類型小標籤顯示（2026-12-06）：DB 的 genre 是歸一化後的繁中逗號串
+ *  （見 lib/genre.ts，照 GENRE_ORDER 排序、例："動作,冒險"），卡片／
+ *  詳情頁只顯示第一個（主要類型）、太長截斷加 …。回填前殘留的舊原始值
+ *  （英文大小寫不一、如 ACTION,ADVENTURE）也一樣只取第一段顯示。 */
 export function genreLabel(genre: string | null | undefined): string | null {
   if (!genre) return null;
   const first = genre.split(",")[0]?.trim() ?? "";
