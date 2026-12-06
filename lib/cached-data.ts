@@ -111,6 +111,9 @@ import {
  *  urlSlug 不可靠，UUID 與部分可讀 slug 都會 404）＋標題 HTML 實體
  *  共用解碼（lib/html-entities.ts）＋Xbox 家機總數取 max，
  *  key 換成 deals-page-v21，強制重算。
+ *  2026-12-06 Steam 品項加 releaseDate 上市日（搜尋列 search_released
+ *  解析，供「新上市」篩選用，見 lib/deals-carousel.ts），
+ *  key 換成 deals-page-v22，強制重算。
  *  三個新來源都走同一套機制：fetchDealsPage 裡一起抓、每小時自動更新，
  *  不用另外開 cron、不用手動同步、不用推 GitHub 更新資料；
  *  單一來源失敗回空陣列、不拖垮整頁，下次快取到期自動重抓。 */
@@ -129,7 +132,7 @@ export const getCachedDealsPage = unstable_cache(
     }
     return data;
   },
-  ["deals-page-v21"],
+  ["deals-page-v22"],
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["deals-page"] }
 );
 
@@ -149,7 +152,10 @@ import {
  *  xbox-pc-deals-v6 立刻重算（跟 /near-low commit b4dc3c49 同一套修法）。
  *  2026-11-24 上限 510→900（Reco 取 10 頁 1000 個 id 取前 900），key 換成
  *  xbox-pc-deals-v7。2026-11-26 品項加 kind 欄位（本體／DLC 分類，
- *  見 lib/xbox-deals.ts），key 換成 xbox-pc-deals-v8。 */
+ *  見 lib/xbox-deals.ts），key 換成 xbox-pc-deals-v8。
+ *  2026-12-06 品項加 releaseDate 上市日（Display Catalog
+ *  MarketProperties.OriginalReleaseDate，供「新上市」篩選用），
+ *  key 換成 xbox-pc-deals-v9，強制重算。 */
 export const getCachedXboxPcDeals = unstable_cache(
   async (): Promise<XboxPcDealsData> => {
     const data = await fetchXboxPcDeals();
@@ -158,7 +164,7 @@ export const getCachedXboxPcDeals = unstable_cache(
     }
     return data;
   },
-  ["xbox-pc-deals-v8"],
+  ["xbox-pc-deals-v9"],
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["xbox-pc-deals"] }
 );
 
@@ -180,7 +186,10 @@ import {
  *  （跟 /near-low commit b4dc3c49 同一套修法）。
  *  2026-11-24 上限 510→900（Reco 取 10 頁 1000 個 id 取前 900），key 換成
  *  xbox-console-deals-v6。2026-11-26 品項加 kind 欄位（本體／DLC 分類，
- *  見 lib/xbox-console-deals.ts），key 換成 xbox-console-deals-v7。 */
+ *  見 lib/xbox-console-deals.ts），key 換成 xbox-console-deals-v7。
+ *  2026-12-06 品項加 releaseDate 上市日（Display Catalog
+ *  MarketProperties.OriginalReleaseDate，供「新上市」篩選用），
+ *  key 換成 xbox-console-deals-v8，強制重算。 */
 export const getCachedXboxConsoleDeals = unstable_cache(
   async (): Promise<XboxConsoleDealsData> => {
     const data = await fetchXboxConsoleDeals();
@@ -189,7 +198,7 @@ export const getCachedXboxConsoleDeals = unstable_cache(
     }
     return data;
   },
-  ["xbox-console-deals-v7"],
+  ["xbox-console-deals-v8"],
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["xbox-console-deals"] }
 );
 
@@ -250,7 +259,11 @@ import {
  *  家機 key 換成 gamepass-new-console-v2 立刻重算；PC 當時快取是好的
  *  （33 款），key 不動、舊快取續用到期，之後重抓一樣受拋錯保護。
  *  2026-11-26 品項加 kind 欄位（本體／DLC 分類，見 lib/gamepass.ts），
- *  家機 key 換成 gamepass-new-console-v3、PC key 換成 gamepass-new-pc-v2。 */
+ *  家機 key 換成 gamepass-new-console-v3、PC key 換成 gamepass-new-pc-v2。
+ *  2026-12-06 品項加 releaseDate 上市日（Display Catalog
+ *  MarketProperties.OriginalReleaseDate，供「新上市」篩選用），
+ *  家機 key 換成 gamepass-new-console-v4、PC key 換成 gamepass-new-pc-v3，
+ *  強制重算。 */
 export const getCachedGamePassNew = (
   platform: GamePassPlatform
 ): Promise<GamePassNewData> =>
@@ -266,7 +279,7 @@ const getCachedGamePassNewConsole = unstable_cache(
     }
     return data;
   },
-  ["gamepass-new-console-v3"],
+  ["gamepass-new-console-v4"],
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["gamepass-new"] }
 );
 
@@ -278,7 +291,7 @@ const getCachedGamePassNewPc = unstable_cache(
     }
     return data;
   },
-  ["gamepass-new-pc-v2"],
+  ["gamepass-new-pc-v3"],
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["gamepass-new"] }
 );
 

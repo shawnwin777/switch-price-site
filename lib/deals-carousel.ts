@@ -105,6 +105,12 @@ export interface DealsCarouselItem {
    *  Steam 由抓取時的 category1 決定（998＝本體、21＝DLC）；
    *  其他平台由各自來源的類型欄位決定；沒填表示來源分不出來。 */
   kind?: "game" | "dlc";
+  /** 上市日（ISO YYYY-MM-DD，台北日期），給「新上市」篩選用：
+   *  Steam 由特價搜尋列的 search_released 解析；Xbox（含 Game Pass）
+   *  由 Display Catalog 的 MarketProperties.OriginalReleaseDate 轉換。
+   *  沒有的來源（PS、EA、Ubisoft、Fanatical、PS Plus、免費遊戲）不填，
+   *  前端只在有這欄的品項上判斷新上市。 */
+  releaseDate?: string;
   /** 排序鍵：Steam 折扣大→小；Epic 進行中（依截止日近→遠）在前、下週預告在後。 */
   sortKey: number;
 }
@@ -193,6 +199,89 @@ function formatTaipeiDate(iso: string | null | undefined): string | null {
     timeZone: "Asia/Taipei",
     year: "numeric",
   }).format(d);
+}
+
+/** 新上市天數（2026-12-06，/deals 與 /console 的「新上市」篩選）：
+ *  上市日 releaseDate 在最近 30 天內（含今天，台北日期）；未來上市
+ *  （預購）不算；沒有 releaseDate 的品項一律不算新上市。 */
+export const NEW_RELEASE_DAYS = 30;
+
+/** 台北今天的 YYYY-MM-DD（Intl en-CA 格式即 YYYY-MM-DD）。 */
+export function taipeiTodayISO(nowMs = Date.now()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Taipei",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(nowMs));
+}
+
+/** ISO 日期時間（或日期）→ 台北日期 YYYY-MM-DD；解析失敗回 undefined。
+ *  給 Xbox Display Catalog 的 OriginalReleaseDate（UTC ISO 時間）用。 */
+export function toTaipeiDateISO(
+  iso: string | null | undefined
+): string | undefined {
+  if (!iso) return undefined;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return undefined;
+  return taipeiTodayISO(d.getTime());
+}
+
+/** ISO YYYY-MM-DD → 當天 00:00 的 UTC ms（日期差運算用）。 */
+function taipeiDayMs(isoDate: string): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
+  if (!m) return null;
+  const ms = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/** 是否新上市：releaseDate 在最近 NEW_RELEASE_DAYS 天內（含今天）。 */
+export function isNewRelease(
+  releaseDate: string | undefined,
+  nowMs = Date.now()
+): boolean {
+  if (!releaseDate) return false;
+  const rel = taipeiDayMs(releaseDate);
+  const today = taipeiDayMs(taipeiTodayISO(nowMs));
+  if (rel === null || today === null) return false;
+  const diffDays = Math.round((today - rel) / 86400000);
+  return diffDays >= 0 && diffDays <= NEW_RELEASE_DAYS;
+}
+
+/** Steam 搜尋列的上市日文字（tchinese 語系「2025 年 3 月 4 日」，
+ *  退路英文 "Dec 5, 2025"）→ ISO YYYY-MM-DD；解析不到回 undefined。 */
+export function parseSteamReleaseDate(
+  text: string | null | undefined
+): string | undefined {
+  if (!text) return undefined;
+  const t = text.trim();
+  const zh = /(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日/.exec(t);
+  if (zh) {
+    return `${zh[1]}-${zh[2].padStart(2, "0")}-${zh[3].padStart(2, "0")}`;
+  }
+  const en =
+    /(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+(\d{1,2}),\s*(\d{4})/i.exec(
+      t
+    );
+  if (en) {
+    const months: Record<string, string> = {
+      jan: "01",
+      feb: "02",
+      mar: "03",
+      apr: "04",
+      may: "05",
+      jun: "06",
+      jul: "07",
+      aug: "08",
+      sep: "09",
+      oct: "10",
+      nov: "11",
+      dec: "12",
+    };
+    const mm = months[en[1].toLowerCase()];
+    if (mm) return `${en[3]}-${mm}-${en[2].padStart(2, "0")}`;
+  }
+  return undefined;
 }
 
 /** 單一來源失敗不拋錯到上層（由呼叫端降級處理）；Steam 偶爾會瞬斷，
@@ -337,6 +426,10 @@ function parseSteamSearchPage(html: string): DealsCarouselItem[] {
       : original
         ? `${formatTwdAmount(final as number)}（原價 ${formatTwdAmount(original)}）`
         : formatTwdAmount(final as number);
+    // 上市日：搜尋列的 search_released（tchinese 語系「2025 年 3 月 4 日」）；
+    // 解析不到就不填，該品項不參與新上市篩選（見 parseSteamReleaseDate）。
+    const relM = /search_released[^>]*>([\s\S]*?)</.exec(body);
+    const releaseDate = parseSteamReleaseDate(relM?.[1]);
     items.push({
       source: "steam",
       key: `steam-${appId}`,
@@ -349,6 +442,7 @@ function parseSteamSearchPage(html: string): DealsCarouselItem[] {
       // 搜尋結果沒有特價截止日。
       subLine: null,
       sortKey: discount,
+      ...(releaseDate ? { releaseDate } : {}),
     });
   }
   return items;

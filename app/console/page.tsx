@@ -83,9 +83,11 @@ const EMPTY_CONSOLE_FREE: ConsoleFreeGamesData = {
 export default async function ConsolePage({
   searchParams,
 }: {
-  searchParams: { tab?: string; page?: string };
+  searchParams: { tab?: string; page?: string; new?: string };
 }) {
   // ?tab= 決定初始分頁（無效值回預設 xbox-console），?page= 決定該分頁初始頁碼。
+  // ?new=1 決定初始新上市篩選（2026-12-06，只有有上市日資料的分頁才生效，
+  //  沒資料的分頁會自動關掉，見 components/ConsoleTabs.tsx）。
   const rawTab = searchParams.tab;
   const initialTab:
     | "xbox-console"
@@ -104,6 +106,7 @@ export default async function ConsolePage({
     1,
     parseInt(searchParams.page ?? "1", 10) || 1
   );
+  const initialNew = searchParams.new === "1";
   // 單一來源抓失敗時（getter 拋錯、空結果不進快取）只讓該分頁顯示空狀態，
   // 不拖垮整頁；下次請求會重抓（2026-11-23 Xbox 三分頁 18:14 中毒的教訓）。
   const [xboxConsole, ps, gamepassConsole, psplus, consoleFree, { showAdult, isLoggedIn }] =
@@ -175,6 +178,7 @@ export default async function ConsolePage({
         consoleFree={consoleFreeItems}
         initialTab={initialTab}
         initialPage={initialPage}
+        initialNew={initialNew}
       />
     </>
   );

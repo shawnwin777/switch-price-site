@@ -33,6 +33,7 @@
 // ============================================================================
 
 import type { DealsCarouselItem } from "./deals-carousel";
+import { toTaipeiDateISO } from "./deals-carousel";
 
 export interface GamePassNewData {
   items: DealsCarouselItem[];
@@ -110,6 +111,9 @@ interface CatalogProduct {
   /** Display Catalog 產品類型：Game（本體）／AddOn（DLC）等。
    *  最近新增清單理應全是本體，仍照欄位標 kind。 */
   ProductType?: string;
+  /** 上市日：MarketProperties[0].OriginalReleaseDate（UTC ISO 時間，
+   *  2026-12-06 實測有值），轉台北日期後給「新上市」篩選用；沒有就不填。 */
+  MarketProperties?: { OriginalReleaseDate?: string }[];
   LocalizedProperties?: {
     ProductTitle?: string;
     Images?: CatalogImage[];
@@ -232,6 +236,10 @@ export async function fetchGamePassNew(
         // 其餘一律算本體；最近新增清單理應全是本體）。
         const kind: "game" | "dlc" =
           p.ProductType === "AddOn" ? "dlc" : "game";
+        // 上市日：OriginalReleaseDate 轉台北日期；沒有就不填。
+        const releaseDate = toTaipeiDateISO(
+          p.MarketProperties?.[0]?.OriginalReleaseDate
+        );
         items.push({
           source: "xbox",
           key: `gp-${platform}-${id}`,
@@ -244,6 +252,7 @@ export async function fetchGamePassNew(
           kind,
           // 維持官方清單順序（sortKey 越大越前）。
           sortKey: totalCount - (order.get(id) ?? 0),
+          ...(releaseDate ? { releaseDate } : {}),
         });
       }
     }

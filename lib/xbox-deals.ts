@@ -24,6 +24,7 @@
 // ============================================================================
 
 import type { DealsCarouselItem } from "./deals-carousel";
+import { toTaipeiDateISO } from "./deals-carousel";
 
 export interface XboxPcDealsData {
   items: DealsCarouselItem[];
@@ -121,6 +122,10 @@ interface CatalogProduct {
    *  2026-11-26 實測：Reco 特價清單 495 款全是 Game（無 DLC），
    *  但仍照欄位標 kind，萬一之後出現 AddOn 就自動進 DLC。 */
   ProductType?: string;
+  /** 上市日：MarketProperties[0].OriginalReleaseDate（UTC ISO 時間，
+   *  2026-12-06 實測有值，如 "2026-05-20T17:00:00.0000000Z"），
+   *  轉台北日期後給「新上市」篩選用；沒有就不填。 */
+  MarketProperties?: { OriginalReleaseDate?: string }[];
   LocalizedProperties?: {
     ProductTitle?: string;
     Images?: CatalogImage[];
@@ -216,6 +221,10 @@ function parseProducts(data: unknown): DealsCarouselItem[] {
     // 其餘一律算本體；Reco 特價清單實測全是 Game）。
     const kind: "game" | "dlc" =
       p.ProductType === "AddOn" ? "dlc" : "game";
+    // 上市日：OriginalReleaseDate 轉台北日期；沒有就不填。
+    const releaseDate = toTaipeiDateISO(
+      p.MarketProperties?.[0]?.OriginalReleaseDate
+    );
     items.push({
       source: "xbox",
       key: `xbox-${id}`,
@@ -227,6 +236,7 @@ function parseProducts(data: unknown): DealsCarouselItem[] {
       subLine: end ? `特價至 ${end}` : null,
       kind,
       sortKey: discount,
+      ...(releaseDate ? { releaseDate } : {}),
     });
   }
   // 折扣大→小。

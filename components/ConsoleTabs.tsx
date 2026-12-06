@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import type { DealsCarouselItem } from "@/lib/deals-carousel";
+import { isNewRelease } from "@/lib/deals-carousel";
 import { pageWindow } from "@/lib/pagination";
 import DealCard from "./DealCard";
 import MembershipServiceSection from "./MembershipTabs";
@@ -65,6 +66,7 @@ export default function ConsoleTabs({
   consoleFree,
   initialTab,
   initialPage,
+  initialNew,
 }: {
   xboxConsole: DealsCarouselItem[];
   xboxConsoleTotalCount: number;
@@ -81,6 +83,8 @@ export default function ConsoleTabs({
   /** server 從 ?tab=／?page= 讀到的初始分頁／頁碼（無效值已在 page 層濾掉）。 */
   initialTab?: TabKey;
   initialPage?: number;
+  /** server 從 ?new=1 讀到的初始新上市篩選（只有有上市日資料的分頁才生效）。 */
+  initialNew?: boolean;
 }) {
   const pathname = usePathname();
   // 五個分頁永遠顯示（XGP 家機、PS Plus 裡有靜態方案價目，
@@ -164,16 +168,42 @@ export default function ConsoleTabs({
   const psFiltered = kindFiltered(psList, psFilter);
   const psplusFiltered = kindFiltered(psplusList, psplusFilter);
 
-  /** 分頁 URL：?tab= 一定帶，?page= 只有 >1 才帶（第 1 頁保持短網址）。 */
-  const tabUrl = (tab: TabKey, page: number) =>
-    page > 1 ? `${pathname}?tab=${tab}&page=${page}` : `${pathname}?tab=${tab}`;
+  // 「新上市」篩選（2026-12-06，上市日 30 天內含今天，見
+  //  lib/deals-carousel.ts isNewRelease）：全頁共用一個開關，跟分類
+  //  疊加。只有有上市日資料的分頁顯示：XBOX 家機與 XGP 家機
+  //  （Display Catalog OriginalReleaseDate）；PlayStation（GraphQL
+  //  回傳沒有上市日欄位）、PS Plus、免費遊戲沒有上市日資料，不顯示、
+  //  不硬篩。
+  const hasNewData = (key: TabKey) =>
+    key === "xbox-console"
+      ? xboxConsoleList.some((it) => it.releaseDate)
+      : key === "gamepass"
+        ? gamepassList.some((it) => it.releaseDate)
+        : false;
+  const [newOnly, setNewOnly] = useState(
+    (initialNew ?? false) && hasNewData(initialTab ?? "xbox-console")
+  );
+  const newCount = (items: DealsCarouselItem[]) =>
+    items.filter((it) => isNewRelease(it.releaseDate)).length;
+  const applyNew = (items: DealsCarouselItem[]) =>
+    newOnly ? items.filter((it) => isNewRelease(it.releaseDate)) : items;
+  const xboxConsoleVisible = applyNew(xboxConsoleFiltered);
+  const gamepassVisible = applyNew(gamepassFiltered);
 
-  /** 切分頁：push 進歷史紀錄，瀏覽器上一頁能還原上一個分頁。 */
+  /** 分頁 URL：?tab= 一定帶，?page= 只有 >1 才帶（第 1 頁保持短網址），
+   *  ?new=1 只有新上市篩選開著才帶（可分享連結）。 */
+  const tabUrl = (tab: TabKey, page: number, newOn = newOnly) =>
+    `${pathname}?tab=${tab}${page > 1 ? `&page=${page}` : ""}${newOn ? "&new=1" : ""}`;
+
+  /** 切分頁：push 進歷史紀錄，瀏覽器上一頁能還原上一個分頁。
+   *  切到沒有上市日資料的分頁時，新上市篩選自動關掉（那頁沒有資料可篩）。 */
   const switchTab = (key: TabKey) => {
     if (key === active) return;
     setJumpOpen(false);
+    const keepNew = newOnly && hasNewData(key);
+    if (!keepNew && newOnly) setNewOnly(false);
     setActive(key);
-    window.history.pushState(null, "", tabUrl(key, pages[key] ?? 1));
+    window.history.pushState(null, "", tabUrl(key, pages[key] ?? 1, keepNew));
   };
 
   // 瀏覽器上一頁／下一頁：URL 變了但元件不重掛，靠 popstate 把
@@ -193,8 +223,11 @@ export default function ConsoleTabs({
           : null;
       if (!tab) return;
       const page = Math.max(1, parseInt(params.get("page") ?? "1", 10) || 1);
+      const newOn = params.get("new") === "1";
       setJumpOpen(false);
       setActive(tab);
+      // 沒有上市日資料的分頁不保留新上市篩選（見 switchTab 同一套邏輯）。
+      setNewOnly(newOn && hasNewData(tab));
       setPages((prev) => ({ ...prev, [tab]: page }));
     };
     window.addEventListener("popstate", onPopState);
@@ -214,9 +247,9 @@ export default function ConsoleTabs({
     key === "free"
       ? consoleFreeFiltered.length
       : key === "xbox-console"
-        ? xboxConsoleFiltered.length
+        ? xboxConsoleVisible.length
         : key === "gamepass"
-          ? gamepassFiltered.length
+          ? gamepassVisible.length
           : key === "ps"
             ? psFiltered.length
             : key === "psplus"
@@ -400,9 +433,47 @@ export default function ConsoleTabs({
     </div>
   );
 
-  const xboxConsolePage = pageItems("xbox-console", xboxConsoleFiltered);
+  /** 「新上市」篩選列（全部／新上市，附新上市款數；跟分類同一套寫法）。
+   *  只在有上市日資料的分頁顯示（由呼叫端 hasNewData 把關）。切換時回到
+   *  第 1 頁、?new=1 進 URL、可分享連結；數字是「分類篩選後」的新上市款數。 */
+  const renderNewFilter = (tab: TabKey, items: DealsCarouselItem[]) => (
+    <>
+      <div className="deals-filter-row">
+        <h3 className="deals-subhead">上市</h3>
+        <div className="deals-filter-btns" role="group" aria-label="新上市篩選">
+          <button
+            type="button"
+            className={`chip ${!newOnly ? "active" : ""}`}
+            aria-pressed={!newOnly}
+            onClick={() => {
+              setNewOnly(false);
+              setPages((prev) => ({ ...prev, [tab]: 1 }));
+              window.history.replaceState(null, "", tabUrl(tab, 1, false));
+            }}
+          >
+            全部 ({items.length})
+          </button>
+          <button
+            type="button"
+            className={`chip ${newOnly ? "active" : ""}`}
+            aria-pressed={newOnly}
+            onClick={() => {
+              setNewOnly(true);
+              setPages((prev) => ({ ...prev, [tab]: 1 }));
+              window.history.replaceState(null, "", tabUrl(tab, 1, true));
+            }}
+          >
+            🆕 新上市 ({newCount(items)})
+          </button>
+        </div>
+      </div>
+      <p className="muted">新上市＝上市日在最近 30 天內（含今天）。</p>
+    </>
+  );
+
+  const xboxConsolePage = pageItems("xbox-console", xboxConsoleVisible);
   const psPage = pageItems("ps", psFiltered);
-  const gamepassPage = pageItems("gamepass", gamepassFiltered);
+  const gamepassPage = pageItems("gamepass", gamepassVisible);
   const psplusPage = pageItems("psplus", psplusFiltered);
   const freePage = pageItems("free", consoleFreeFiltered);
 
@@ -441,12 +512,16 @@ export default function ConsoleTabs({
             xboxConsoleFilterCounts,
             "XBOX 家機分類"
           )}
+          {hasNewData("xbox-console") &&
+            renderNewFilter("xbox-console", xboxConsoleFiltered)}
           {xboxConsolePage.length > 0 ? (
             <div className="deals-grid">
               {xboxConsolePage.map((item) => (
                 <DealCard key={item.key} item={item} />
               ))}
             </div>
+          ) : newOnly && xboxConsoleList.length > 0 ? (
+            <p className="muted">最近 30 天內上市的特價目前沒有。</p>
           ) : xboxConsoleFilter !== "all" && xboxConsoleList.length > 0 ? (
             <p className="muted">這個分類目前沒有項目。</p>
           ) : (
@@ -539,12 +614,16 @@ export default function ConsoleTabs({
             gamepassFilterCounts,
             "XGP 家機分類"
           )}
+          {hasNewData("gamepass") &&
+            renderNewFilter("gamepass", gamepassFiltered)}
           {gamepassPage.length > 0 ? (
             <div className="deals-grid">
               {gamepassPage.map((item) => (
                 <DealCard key={item.key} item={item} />
               ))}
             </div>
+          ) : newOnly && gamepassList.length > 0 ? (
+            <p className="muted">最近 30 天內上市的新進遊戲目前沒有。</p>
           ) : gamepassFilter !== "all" && gamepassList.length > 0 ? (
             <p className="muted">這個分類目前沒有項目。</p>
           ) : (
