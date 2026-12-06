@@ -3346,6 +3346,29 @@ table.price-table {
   box-shadow: 0 0 14px rgba(0, 240, 255, 0.35);
 }
 
+/* 週報長影片（本週特價快報，2026-12-06 shawn 決定）：留在輪播裡，但要一眼
+ * 認得出來——黃色邊框（免費遊戲黃 #FFD800）＋卡片上方「本週快報」標籤。 */
+.shorts-card-weekly {
+  border: 2px solid #ffd800;
+  box-shadow: 0 0 14px rgba(255, 216, 0, 0.35);
+}
+
+.shorts-card-weekly:hover {
+  border-color: #ffd800;
+  box-shadow: 0 0 18px rgba(255, 216, 0, 0.55);
+}
+
+.shorts-card-weekly-badge {
+  background: #ffd800;
+  color: #050816;
+  display: block;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  padding: 3px 6px;
+  text-align: center;
+}
+
 .shorts-thumb {
   aspect-ratio: 9 / 16;
   background: #000;
@@ -3433,6 +3456,17 @@ table.price-table {
   display: block;
   max-height: 78vh;
   width: 100%;
+}
+
+/* 週報是 16:9 橫片：lightbox 改橫框，不然在 9:16 框裡只剩一條。 */
+.shorts-lightbox-frame-wide {
+  width: min(880px, 94vw);
+}
+
+.shorts-lightbox-frame-wide iframe {
+  aspect-ratio: 16 / 9;
+  border-color: #ffd800;
+  box-shadow: 0 0 32px rgba(255, 216, 0, 0.35);
 }
 
 .shorts-lightbox-close {

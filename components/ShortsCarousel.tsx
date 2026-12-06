@@ -70,10 +70,15 @@ export default function ShortsCarousel({ videos }: { videos: ShortsVideo[] }) {
               key={v.id}
               type="button"
               role="listitem"
-              className="shorts-card"
+              className={
+                v.isWeekly ? "shorts-card shorts-card-weekly" : "shorts-card"
+              }
               onClick={() => setPlaying(v)}
               aria-label={`播放：${v.title}`}
             >
+              {v.isWeekly && (
+                <span className="shorts-card-weekly-badge">本週快報</span>
+              )}
               <span className="shorts-thumb">
                 <img
                   src={`https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`}
@@ -102,7 +107,11 @@ export default function ShortsCarousel({ videos }: { videos: ShortsVideo[] }) {
           onClick={() => setPlaying(null)}
         >
           <div
-            className="shorts-lightbox-frame"
+            className={
+              playing.isWeekly
+                ? "shorts-lightbox-frame shorts-lightbox-frame-wide"
+                : "shorts-lightbox-frame"
+            }
             onClick={(e) => e.stopPropagation()}
           >
             <button

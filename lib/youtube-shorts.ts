@@ -1,7 +1,9 @@
 // ============================================================================
 // YouTube Shorts 輪播（/gacha 標題正下方，2026-12-04 shawn 決定）：
 // 頻道 Shawn Game Studio（UCs1-tBVIScJhNKa8lXmrtog）的公開 RSS，不用金鑰、
-// 不用額度，直接抓最新影片；頻道只發 Shorts，抓回來的就全部是 Shorts。
+// 不用額度，直接抓最新影片；頻道原本只發 Shorts，但 2026-12-05 起多了
+// 週報長影片（本週特價快報，16:9），RSS 最新一支就是週報——標題含
+// 「每週特價」的即為週報（isWeekly），輪播裡黃框＋「本週快報」標籤區分。
 // 抓取失敗回空陣列（頁面安靜隱藏整個區塊，不讓 /gacha 報錯）。
 // 呼叫端用 lib/cached-data.ts 的 unstable_cache 包一層（1 小時）。
 // ============================================================================
@@ -13,6 +15,8 @@ export interface ShortsVideo {
   title: string;
   /** 發布時間（ISO，台北時區顯示用）。 */
   published: string;
+  /** 週報長影片（本週特價快報）：標題含「每週特價」，輪播黃框＋標籤區分。 */
+  isWeekly?: boolean;
 }
 
 const CHANNEL_RSS =
@@ -56,7 +60,8 @@ export async function fetchYoutubeShorts(): Promise<ShortsVideo[]> {
     if (!id || !titleRaw || !published) continue;
     const title = cleanTitle(titleRaw);
     if (!title) continue;
-    videos.push({ id, title, published });
+    // 週報長影片：系列固定字尾「｜SGS 每週特價」，標題含「每週特價」即是。
+    videos.push({ id, title, published, isWeekly: title.includes("每週特價") });
   }
   // 保險：照發布時間新→舊排，最多 SHORTS_MAX 支。
   videos.sort((a, b) => Date.parse(b.published) - Date.parse(a.published));

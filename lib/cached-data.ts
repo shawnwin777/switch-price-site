@@ -368,7 +368,9 @@ export const getCachedFreeGames = unstable_cache(
  *  了一小時（空結果中毒，跟 2026-11-23 的 TW,HK／PS Plus 同一類
  *  問題）。改成跟 PS Plus 同一套做法：0 支就拋錯、不快取空結果，
  *  下次請求立刻重抓；/gacha 那邊接住錯誤、照樣顯示整頁（見
- *  app/gacha/page.tsx）。key 從 v1 換成 v2，舊的空快取直接作廢。 */
+ *  app/gacha/page.tsx）。key 從 v1 換成 v2，舊的空快取直接作廢。
+ *  2026-12-06：ShortsVideo 加 isWeekly（週報黃框＋標籤），key 換成 v3，
+ *  舊快取沒帶 isWeekly、直接作廢。 */
 export const getCachedShorts = unstable_cache(
   async (): Promise<ShortsVideo[]> => {
     const videos = await fetchYoutubeShorts();
@@ -377,7 +379,7 @@ export const getCachedShorts = unstable_cache(
     }
     return videos;
   },
-  ["youtube-shorts-v2"],
+  ["youtube-shorts-v3"],
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["youtube-shorts"] }
 );
 
