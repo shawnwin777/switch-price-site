@@ -124,7 +124,7 @@ export default async function DealsPage({
       getCachedDealsPage().catch(() => EMPTY_DEALS),
       getCachedXboxPcDeals().catch(() => EMPTY_XBOX_PC),
       getCachedGamePassNew("pc").catch(() => EMPTY_GAMEPASS),
-      // Steam 新上市補充（獨立 6 小時快取，見 lib/cached-data.ts
+      // Steam 新上市補充（獨立 3 小時快取，見 lib/cached-data.ts
       // getCachedSteamNew）：抓失敗回空陣列，新上市模式退回只篩特價清單。
       getCachedSteamNew().catch(() => [] as DealsCarouselItem[]),
       getAdultState(),
