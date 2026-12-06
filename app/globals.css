@@ -462,8 +462,16 @@ label.field-label {
 .feature-cards {
   display: grid;
   gap: 12px;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  /* 2026-12-06：五張卡了，桌機固定一行五張；窄螢幕（<=1100px）
+   * 退回 auto-fit，照原本斷點換行（手機 1–2 張一排），不擠壞卡片。 */
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   margin: 14px 0 4px;
+}
+
+@media (max-width: 1100px) {
+  .feature-cards {
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  }
 }
 
 .feature-card {
@@ -1175,6 +1183,12 @@ a.home-about-donate-btn:hover {
 }
 
 .badge-platform {
+  background: rgba(0, 240, 255, 0.12);
+  border: 1px solid var(--cyan);
+  color: var(--cyan);
+}
+
+.badge-lang {
   background: rgba(0, 240, 255, 0.12);
   border: 1px solid var(--cyan);
   color: var(--cyan);

@@ -31,11 +31,12 @@ export default function GameCard({
     cheapest && isPriceOnSale(cheapest) ? cheapest.discount_pct : null;
   const cheapestIsHistLow = cheapest?.is_historical_low ?? false;
 
-  // 標籤區（2026-12-06）：人數＋類型也放進來，一張卡最多六顆、超過不加
-  // （卡片寬度固定，太多會擠亂）。優先順序：平台＞類型＞人數＞商品類型＞
+  // 標籤區（2026-12-06）：人數＋類型＋繁中也放進來，一張卡最多六顆、超過不加
+  // （卡片寬度固定，太多會擠亂）。優先順序：平台＞類型＞人數＞繁中＞商品類型＞
   // 歷史低價＞特價中＞試玩（試玩最不重要，滿六顆時先捨棄）。
   // 類型只取第一個、太長截斷（見 lib/format.ts genreLabel）；人數一顆
-  // 就好（優先單機，見 cardPlayersLabel）。沒資料的標籤直接不出現。
+  // 就好（優先單機，見 cardPlayersLabel）。繁中只看 has_chinese_trad，
+  // 只有簡中的不加（使用者只說了繁中）。沒資料的標籤直接不出現。
   const playersBadge = cardPlayersLabel(game);
   const genreBadge = genreLabel(game.genre);
   const badges: ReactNode[] = [
@@ -45,6 +46,9 @@ export default function GameCard({
     ) : null,
     playersBadge ? (
       <span key="players" className="badge badge-gray">{playersBadge}</span>
+    ) : null,
+    game.has_chinese_trad ? (
+      <span key="trad" className="badge badge-lang">繁中</span>
     ) : null,
     <span key="type" className="badge badge-gray">
       {productTypeLabel(game.product_type)}
