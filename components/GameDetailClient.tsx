@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { createSupabaseBrowserClient } from "@/lib/supabase-client";
 import { cheapestPrice, isOnSale, isPriceOnSale, isVerifiedPrice, saleEndOf } from "@/lib/data";
 import { COUNTRIES, DEFAULT_BLOCKED_CODES, demoLabel, eshopUrl, productTypeLabel } from "@/lib/countries";
-import { formatRaw, formatTaipeiDate, formatTwd, isSaleEndingSoon, saleEndLabel } from "@/lib/format";
+import { formatRaw, formatTaipeiDate, formatTwd, isSaleEndingSoon, saleEndLabel, genreLabel, supportedLanguageLabels } from "@/lib/format";
 import type { CommentItem, GameWithPrices, RelatedGameGroups } from "@/lib/types";
 import CollectionButton from "./CollectionButton";
 import PurchaseButton from "./PurchaseButton";
@@ -160,6 +160,17 @@ export default function GameDetailClient({
   const playersOnline = playerRange(
     game.players_online_min,
     game.players_online_max
+  );
+
+  // 類型小標籤（2026-12-06）：只顯示第一個、太長截斷（見 genreLabel）。
+  const genreBadge = genreLabel(game.genre);
+
+  // 支援語言（2026-12-06）：繁／簡放最前面，其餘照原始順序、去重；
+  // 全部沒有回 []（下面整行不顯示）。
+  const supportedLangs = supportedLanguageLabels(
+    game.languages,
+    game.has_chinese_trad,
+    game.has_chinese_simp
   );
 
   // 比台版省多少：台版有價時才算；台版無價則不顯示。
@@ -401,7 +412,7 @@ export default function GameDetailClient({
           )}
           <div className="game-card-badges">
             <span className="badge badge-platform">{game.platform ?? "Switch"}</span>
-            {game.genre && <span className="badge badge-gray">{game.genre}</span>}
+            {genreBadge && <span className="badge badge-gray">{genreBadge}</span>}
             <span className="badge badge-gray">
               {productTypeLabel(game.product_type)}
             </span>
@@ -471,6 +482,23 @@ export default function GameDetailClient({
                   ⚠
                 </span>
               )}
+            </p>
+          )}
+          {/* 支援語言（2026-12-06）：一行文字，繁／簡體中文特別標記
+           *  （加粗＋青色）；沒資料整行不顯示。 */}
+          {supportedLangs.length > 0 && (
+            <p>
+              支援語言：{" "}
+              {supportedLangs.map((l, i) => (
+                <span key={l.label}>
+                  {i > 0 ? "、" : ""}
+                  {l.isChinese ? (
+                    <b style={{ color: "var(--cyan)" }}>{l.label}</b>
+                  ) : (
+                    l.label
+                  )}
+                </span>
+              ))}
             </p>
           )}
           <div className="detail-actions">
