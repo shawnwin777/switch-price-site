@@ -10,9 +10,9 @@ export const runtime = "nodejs";
 const EPIC_GRAPHQL_URL = "https://store.epicgames.com/graphql";
 
 const QUERY = `
-  query searchStore($country: String!, $count: Int, $start: Int, $sortBy: String, $onSale: Boolean, $category: String) {
+  query searchStore($country: String!, $count: Int, $start: Int, $sortBy: String, $sortDir: String, $onSale: Boolean, $category: String) {
     Catalog {
-      searchStore(country: $country, count: $count, start: $start, sortBy: $sortBy, onSale: $onSale, category: $category) {
+      searchStore(country: $country, count: $count, start: $start, sortBy: $sortBy, sortDir: $sortDir, onSale: $onSale, category: $category) {
         paging { total count }
         elements {
           title
@@ -65,6 +65,7 @@ export async function GET(req: Request) {
           count,
           start,
           sortBy: "discountPercentage",
+          sortDir: "DESC",
           onSale: true,
           category: "games",
         },
