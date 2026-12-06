@@ -37,6 +37,7 @@ import {
   fetchHistoricalLowPagePublic,
   fetchLimitedTimeFreePublic,
   fetchNearLowPagePublic,
+  fetchNewReleasesCountPublic,
   fetchUpcomingPagePublic,
   getLatestFx,
   getLatestPriceUpdate,
@@ -47,6 +48,7 @@ import {
   type HistoricalLowPageResult,
   type LimitedTimeFreeGame,
   type NearLowPageResult,
+  type NewReleasesCountResult,
   type UpcomingPageResult,
 } from "./data";
 
@@ -456,11 +458,16 @@ const getCachedGamesPagePublicInner = unstable_cache(
     if (result.error) throw new Error(result.error);
     return result;
   },
-  // v10：2026-12-05 牆面「人數」篩選（?players=，見 lib/data.ts
-  // PlayersFilter；RPC games_page_deals_order v5 的 p_players）。
-  // 舊 key 的快取沒有人數條件，換 key 讓它立刻重算（部署不會清
-  // Data Cache）。
-  ["games-page-v10"],
+  // v11：2026-12-06 牆面「語言」篩選（?lang=trad|simp，見 lib/data.ts
+  // LangFilter；RPC games_page_deals_order v6 的 p_lang）＋卡片人數／
+  // 類型小標籤（GAME_COLUMNS 多了 players_*／languages 欄位）。
+  // v12：2026-12-06 牆面「新上市」篩選（?new=1，見 lib/data.ts
+  // newRelease；RPC games_page_deals_order v7 的 p_new_release）。
+  // 舊 key 的快取沒有這些欄位／條件，換 key 讓它立刻重算（部署不會清
+  // Data Cache）。同 key 也帶 2026-12-06 牆面「上市日期」排序 0 款修正
+  // （當頁遊戲零價格列時不再回 total 0，見 lib/data.ts；v10 快取鎖住了
+  // 0 款的空結果）。
+  ["games-page-v12"],
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["games-page"] }
 );
 
@@ -680,6 +687,26 @@ export const getCachedUpcomingPage = unstable_cache(
   },
   ["upcoming-page-v2"],
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["upcoming"] }
+);
+
+/** 新上市總數（/switch-price 牆頂快捷卡「新上市遊戲」數字用，2026-12-06）。
+ *  失敗（unavailable）時拋錯、不快取空結果，頁面端接住後顯示
+ *  「資料準備中」（跟準備上市同一套做法）。key 單獨開，不跟牆面
+ *  列表共用；每天數字會變（30 天視窗每天往前滑一天），1 小時快取
+ *  內的數字是當天快照，誤差最多 1 小時可接受。 */
+export const getCachedNewReleasesCount = unstable_cache(
+  async (hideAdult = true): Promise<NewReleasesCountResult> => {
+    const result = await fetchNewReleasesCountPublic(
+      createPublicClient(),
+      hideAdult
+    );
+    if (result.unavailable) {
+      throw new Error("新上市總數查詢失敗（資料補充中）");
+    }
+    return result;
+  },
+  ["new-releases-count-v1"],
+  { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["new-releases-count"] }
 );
 
 /** 歷史低價列表頁（/historical-low）：目前最低價 = 歷史低價的遊戲，

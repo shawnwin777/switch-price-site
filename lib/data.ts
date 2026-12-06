@@ -154,9 +154,12 @@ export const HOME_PAGE_SIZE = 18;
 export const NEAR_LOW_PAGE_SIZE = 100;
 export const UPCOMING_PAGE_SIZE = 100;
 
-/** games / games_with_price_stats 查詢時明確選取的遊戲欄位（不含統計欄位）。 */
+/** games / games_with_price_stats 查詢時明確選取的遊戲欄位（不含統計欄位）。
+ *  人數／語言欄位（2026-12-06）：牆面卡片要顯示人數小標籤、詳情頁語言行
+ *  也要，連同 genre 一起選；games 表 2026-12-04 已有這些欄位，view 是
+ *  20261205 重建時由 g.* 展開帶入，兩邊都有（2026-12-06 線上驗過）。 */
 const GAME_COLUMNS =
-  "id,slug,title_zh,title_en,title_ja,genre,publisher,platform,product_type,has_demo,cover_url,youtube_id,title_id,historical_low_twd,is_manual,name_source,created_by,created_at";
+  "id,slug,title_zh,title_en,title_ja,genre,publisher,platform,product_type,has_demo,cover_url,youtube_id,title_id,historical_low_twd,is_manual,name_source,created_by,created_at,players_local_min,players_local_max,players_system_min,players_system_max,players_online_min,players_online_max,has_chinese_trad,has_chinese_simp,languages";
 
 export type HomeSortKey =
   | "deals"
@@ -170,6 +173,12 @@ export type HomeSortKey =
  *  數字本身就是邊界：1／2／4 是「最多幾人」，5 是「4人以上」的哨兵值
  *  （4 已被 1~4 人佔用）。語義見 GamesPageFilters.players。 */
 export type PlayersFilter = 1 | 2 | 4 | 5;
+
+/** 牆面語言篩選編碼（?lang=，2026-12-06）：trad=繁體中文、simp=簡體中文。
+ *  繁／簡分開選，不再只有一個「有中文」（見 GamesPageFilters.lang）。
+ *  編碼與 app/switch-price/page.tsx 的 parseParams、RPC
+ *  games_page_deals_order v6 的 p_lang 同步。 */
+export type LangFilter = "trad" | "simp";
 
 export interface GamesPageFilters {
   q?: string;
@@ -189,6 +198,21 @@ export interface GamesPageFilters {
    *  編碼與 app/switch-price/page.tsx 的 parseParams、
    *  RPC games_page_deals_order v5 的 p_players 同步。 */
   players?: PlayersFilter;
+  /** 語言篩選 ?lang=（2026-12-06，牆面「語言」chips）：
+   *  trad=只列支援繁體中文（has_chinese_trad=true）、simp=只列支援
+   *  簡體中文（has_chinese_simp=true）。兩個是分開的選項，不再只有
+   *  一個「有中文」；沒資料（兩欄都是 NULL／false）的遊戲不出現。
+   *  編碼與 app/switch-price/page.tsx 的 parseParams、RPC
+   *  games_page_deals_order v6 的 p_lang 同步。 */
+  lang?: LangFilter;
+  /** 新上市篩選 ?new=1（2026-12-06，牆面「新上市」chips＋首頁快捷卡）：
+   *  只列 release_date 在最近 30 天內（含今天，台北日期）的遊戲；
+   *  未來上市不算。語意與 lib/deals-carousel.ts 的 isNewRelease 完全
+   *  一致（diffDays 0..30）；跟 /deals、/console 的「新上市」篩選同
+   *  一個定義——牆面是 DB 遊戲，不管有沒有特價都算（shawn 原則：
+   *  新上市跟特價沒關係）。編碼與 app/switch-price/page.tsx 的
+   *  parseParams、RPC games_page_deals_order v7 的 p_new_release 同步。 */
+  newRelease?: boolean;
   /** 國家篩選：只顯示在該國有價格的遊戲（國家代碼，如 JP）。 */
   country?: string;
   /** 伺服器端可見國家（從 cookie 讀到）："ALL" = 全部國家，不做國家過濾；
@@ -379,6 +403,19 @@ function buildFilteredGamesQuery(
     }
   }
   if (opts.onlySale && useStats) query.eq("has_sale", true);
+  // 語言篩選（2026-12-06）：繁體中文／簡體中文分開選（?lang=trad|simp）。
+  // has_chinese_* 是 games 表 2026-12-04 的欄位，view 是 20261205
+  // 重建時由 g.* 展開帶入，兩邊都有（2026-12-06 線上驗過），不用退回邏輯。
+  if (opts.lang === "trad") query.eq("has_chinese_trad", true);
+  else if (opts.lang === "simp") query.eq("has_chinese_simp", true);
+  // 新上市篩選（2026-12-06 ?new=1）：release_date 在最近 30 天內
+  // （含今天，台北日期）；未來上市不算。視窗與 lib/deals-carousel.ts
+  // 的 isNewRelease 完全一致（見檔尾 newReleaseWindow）；view 是
+  // g.* 展開，release_date 兩邊都有，不用退回邏輯。
+  if (opts.newRelease) {
+    const win = newReleaseWindow();
+    query.gte("release_date", win.from).lte("release_date", win.to);
+  }
   if (opts.onlyMine) {
     if (!mineIds || mineIds.length === 0) return null;
     query.in("id", mineIds);
@@ -537,6 +574,14 @@ export interface GamesPagePublicArgs {
    *  5=4人以上。語義見 GamesPageFilters.players；可序列化、是
    *  unstable_cache key 的一部分，不同篩選不會共用同一份快取。 */
   players?: PlayersFilter;
+  /** 語言篩選 ?lang=（2026-12-06）：trad=繁體中文、simp=簡體中文。
+   *  語義見 GamesPageFilters.lang；可序列化、是 unstable_cache key
+   *  的一部分，不同篩選不會共用同一份快取。 */
+  lang?: LangFilter;
+  /** 新上市篩選 ?new=1（2026-12-06）：只列最近 30 天內上市的遊戲。
+   *  語義見 GamesPageFilters.newRelease；可序列化、是 unstable_cache
+   *  key 的一部分，不同篩選不會共用同一份快取。 */
+  newRelease?: boolean;
   /** 國家篩選：只顯示在該國有價格的遊戲（國家代碼，如 JP）。 */
   country?: string;
   /** 伺服器端可見國家（從 cookie 讀到，見 GamesPageFilters）；
@@ -686,7 +731,14 @@ async function fetchDealsOrderIds(
       : args.visibleCountries;
   const requireVisiblePrice = Boolean(args.country) || !args.onlyMine;
   const term = sanitizeSearchTerm(args.q ?? "");
-  const { data, error } = await db.rpc("games_page_deals_order", {
+  // 新上市篩選（2026-12-06，RPC v7 加的 p_new_release，見 migration
+  // 20261206_games_page_deals_order_v7_new_release.sql）：只在篩選開啟
+  // 時才傳——DB 還在 v6（或更舊）時多一個參數會讓整個 RPC 呼叫報錯；
+  // 平常（沒開新上市）不傳，牆面預設查詢完全不受影響。傳了但 DB 還
+  // 沒套用 v7 時此呼叫報錯→回 null→退回 view 排序，view 那條路也在
+  // buildFilteredGamesQuery 過濾新上市，套用前後篩選都不會漏、首頁
+  // 不會 500（跟 v5 人數／v6 語言參數同一套退回邏輯）。
+  const rpcParams: Record<string, unknown> = {
     p_countries: effectiveCountries,
     p_require_visible_price: requireVisiblePrice,
     p_q: term || null,
@@ -699,6 +751,12 @@ async function fetchDealsOrderIds(
     // 排序，view 那條路也在 buildFilteredGamesQuery 過濾人數，
     // 套用前後篩選都不會漏、首頁不會 500。
     p_players: args.players ?? null,
+    // 2026-12-06：語言篩選（RPC v6 加的參數，見 migration
+    // 20261206_games_page_deals_order_v6_lang.sql；1=繁體中文、
+    // 2=簡體中文）。DB 還在 v5 時 PostgREST 找不到 14 參數的函式、
+    // 此呼叫報錯→回 null→退回 view 排序，view 那條路也在
+    // buildFilteredGamesQuery 過濾語言，套用前後篩選都不會漏。
+    p_lang: args.lang === "trad" ? 1 : args.lang === "simp" ? 2 : null,
     p_only_sale: args.onlySale ?? false,
     p_mine_ids: lists.mineIds,
     p_exclude_ids:
@@ -710,7 +768,9 @@ async function fetchDealsOrderIds(
     // 路也在 buildFilteredGamesQuery 過濾，套用前後都不會漏）。
     // 沒傳（undefined）也視為隱藏——安全預設。
     p_hide_adult: args.hideAdult !== false,
-  });
+  };
+  if (args.newRelease) rpcParams.p_new_release = true;
+  const { data, error } = await db.rpc("games_page_deals_order", rpcParams);
   if (error) {
     console.warn(
       "[data] 可見國家排序 RPC 失敗（退回全域 view 排序）：",
@@ -772,9 +832,10 @@ async function fetchDealsPageViaRpc(
       };
     }
     // 價格查詢成功、只是這頁的遊戲本來就沒有價格列（例如搜尋 q=GTA
-    // 只命中 Ragtag Adventurers）：不是快取中毒，回空結果、不拋錯，
-    // 頁面顯示「沒有符合條件的遊戲」。
-    return { games: [], total: 0, page, totalPages: 0 };
+    // 只命中 Ragtag Adventurers）：不是快取中毒、也不代表沒結果——
+    // 照常往下回傳遊戲與真實總數，卡片顯示「可見國家尚無價格」
+    // （跟 fetchGamesPagePublicCore 同一個修正，2026-12-06 牆面
+    // 「上市日期」排序誤顯示 0 款）。
   }
   return {
     games: games.map((g) =>
@@ -906,9 +967,13 @@ export async function fetchGamesPagePublicCore(
   // 回 error，讓快取層不寫快取、下次請求重查。只看我的收藏不套用：
   // 那是使用者自己的清單，收藏的遊戲有可能真的沒有價格；退回模式
   // （view 不存在）也不套用。
-  // 但價格查詢成功、只是命中的遊戲本來就沒有價格列（pricesError=false、
-  // 0 列，例如搜尋 q=GTA 只命中 Ragtag Adventurers）時，不是快取中毒，
-  // 回空結果、不拋錯（見 fetchDealsPageViaRpc 的說明）。
+  // 但價格查詢成功、只是這頁的遊戲本來就沒有價格列（pricesError=false、
+  // 0 列）時，不是快取中毒、也不代表牆面是空的——照常往下回傳遊戲與
+  // 真實總數，卡片顯示「可見國家尚無價格」。之前這裡回空結果（total 0），
+  // 導致「上市日期：新 → 舊」排序第一頁全是尚未上市、還沒有價格的
+  // 遊戲時，牆面誤顯示「共 0 款」（2026-12-06；搜尋只命中零價格遊戲
+  // 時也一樣，例如 q=GTA 的 Ragtag Adventurers，顯示該遊戲而非
+  // 「沒有符合條件的遊戲」）。
   if (useStats && !args.onlyMine && extras.prices.length === 0) {
     if (extras.pricesError) {
       return {
@@ -919,7 +984,6 @@ export async function fetchGamesPagePublicCore(
         error: "價格讀取失敗，請重整再試",
       };
     }
-    return empty;
   }
   let result = games.map((g) =>
     toGameWithPrices(
@@ -2232,4 +2296,66 @@ export async function fetchUpcomingPagePublic(
     hasAnyReleaseDate: (datedCount ?? 0) > 0,
     unavailable: false,
   };
+}
+
+// ============================================================================
+// 新上市（牆面 ?new=1 與首頁快捷卡，2026-12-06）
+// ----------------------------------------------------------------------------
+// 規則：release_date 在最近 30 天內（含今天，台北日期）；未來上市不算。
+// 語意與 lib/deals-carousel.ts 的 isNewRelease／newReleaseCutoffISO
+// 完全一致（diffDays 0..30）；也跟 /deals、/console 的「新上市」篩選
+// 同一個定義。牆面是 DB 遊戲，不管有沒有特價都算（shawn 2026-12-06
+// 原則：新上市跟特價沒關係）。
+// 計數範圍跟旁邊的快捷卡一致：未具名不上牆、色情遊戲預設隱藏
+// （hideAdult=true 時扣掉）；商品類型不限（牆面預設全部，DLC／
+// 組合包也算——跟卡片連到的 /switch-price?new=1 畫面同一批）。
+// ============================================================================
+
+/** 新上市天數：跟 lib/deals-carousel.ts 的 NEW_RELEASE_DAYS 同步（30）。 */
+const NEW_RELEASE_WINDOW_DAYS = 30;
+
+/** 新上市視窗 { from, to }（台北日期 YYYY-MM-DD）：今天往前 30 天～今天。 */
+export function newReleaseWindow(): { from: string; to: string } {
+  const to = taipeiDateKey();
+  const toMs = Date.UTC(
+    Number(to.slice(0, 4)),
+    Number(to.slice(5, 7)) - 1,
+    Number(to.slice(8, 10))
+  );
+  const from = new Date(toMs - NEW_RELEASE_WINDOW_DAYS * 86400000)
+    .toISOString()
+    .slice(0, 10);
+  return { from, to };
+}
+
+export interface NewReleasesCountResult {
+  total: number;
+  /** release_date 欄位還不存在或查詢失敗（顯示「資料準備中」用）。 */
+  unavailable: boolean;
+}
+
+/** 新上市總數（快捷卡數字用；單一 head count 查詢）。
+ *  hideAdult=true（預設）時色情遊戲在 DB 層就排除，總數也跟著扣掉。 */
+export async function fetchNewReleasesCountPublic(
+  db: SupabaseClient,
+  hideAdult = true
+): Promise<NewReleasesCountResult> {
+  const win = newReleaseWindow();
+  const adultFilter = (
+    q: PostgrestFilterBuilder<any, any, any, any>
+  ): PostgrestFilterBuilder<any, any, any, any> =>
+    hideAdult ? q.eq("is_porn", false) : q;
+  const { count, error } = await adultFilter(
+    db
+      .from("games")
+      .select("id", { count: "exact", head: true })
+      .eq("is_unnamed", false)
+      .gte("release_date", win.from)
+      .lte("release_date", win.to)
+  );
+  if (error) {
+    console.warn("[data] 新上市總數查詢失敗：", error.message);
+    return { total: 0, unavailable: true };
+  }
+  return { total: count ?? 0, unavailable: false };
 }
