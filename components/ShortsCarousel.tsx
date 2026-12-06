@@ -71,13 +71,25 @@ export default function ShortsCarousel({ videos }: { videos: ShortsVideo[] }) {
               type="button"
               role="listitem"
               className={
-                v.isWeekly ? "shorts-card shorts-card-weekly" : "shorts-card"
+                v.isPreviousWeekly
+                  ? "shorts-card shorts-card-weekly-prev"
+                  : v.isWeekly
+                    ? "shorts-card shorts-card-weekly"
+                    : "shorts-card"
               }
               onClick={() => setPlaying(v)}
               aria-label={`播放：${v.title}`}
             >
               {v.isWeekly && (
-                <span className="shorts-card-weekly-badge">本週快報</span>
+                <span
+                  className={
+                    v.isPreviousWeekly
+                      ? "shorts-card-weekly-prev-badge"
+                      : "shorts-card-weekly-badge"
+                  }
+                >
+                  {v.isPreviousWeekly ? "上週快報" : "本週快報"}
+                </span>
               )}
               <span className="shorts-thumb">
                 <img

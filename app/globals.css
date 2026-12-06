@@ -3369,6 +3369,30 @@ table.price-table {
   text-align: center;
 }
 
+/* 上一支週報（2026-12-06 shawn 決定）：釘在第二張，灰色邊框＋「上週快報」
+ * 標籤，跟黃色本週快報分開看；點開一樣是 16:9 橫框（.shorts-lightbox-
+ * frame-wide 只看 isWeekly，不分新舊）。 */
+.shorts-card-weekly-prev {
+  border: 2px solid #9aa0a6;
+  box-shadow: 0 0 14px rgba(154, 160, 166, 0.3);
+}
+
+.shorts-card-weekly-prev:hover {
+  border-color: #9aa0a6;
+  box-shadow: 0 0 18px rgba(154, 160, 166, 0.5);
+}
+
+.shorts-card-weekly-prev-badge {
+  background: #9aa0a6;
+  color: #050816;
+  display: block;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  padding: 3px 6px;
+  text-align: center;
+}
+
 .shorts-thumb {
   aspect-ratio: 9 / 16;
   background: #000;

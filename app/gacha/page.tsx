@@ -6,6 +6,7 @@ import SearchPanel from "@/components/SearchPanel";
 import AiAskPanel from "@/components/AiAskPanel";
 import ShortsCarousel from "@/components/ShortsCarousel";
 import { getCachedShorts } from "@/lib/cached-data";
+import { mergeWeeklyPins } from "@/lib/youtube-shorts";
 import type { ShortsVideo } from "@/lib/youtube-shorts";
 
 export const metadata: Metadata = {
@@ -39,7 +40,11 @@ export default async function GachaPage({
   // YT Shorts 輪播（2026-12-04）：頻道公開 RSS、每小時快取；抓不到
   // 就拋錯（getCachedShorts 不快取空結果），這裡接住、輪播安靜隱藏，
   // 整頁照常顯示，不讓 RSS 失敗拖垮 /gacha。
-  const shorts = await getCachedShorts().catch((): ShortsVideo[] => []);
+  // 週報滯留（2026-12-06）：最新兩支週報釘在最前面（新的第一張、舊的
+  // 第二張），見 lib/youtube-shorts.ts 的 mergeWeeklyPins。
+  const shorts = mergeWeeklyPins(
+    await getCachedShorts().catch((): ShortsVideo[] => [])
+  );
   const searchHref = q
     ? `/gacha?tab=search&q=${encodeURIComponent(q)}`
     : "/gacha?tab=search";
