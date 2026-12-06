@@ -237,6 +237,8 @@ export default function HomeClient({
     if (f.typeExplicit && f.productType) sp.set("type", f.productType);
     if (f.demo != null) sp.set("demo", String(f.demo));
     if (f.players != null) sp.set("players", String(f.players));
+    if (f.lang) sp.set("lang", f.lang);
+    if (f.newRelease) sp.set("new", "1");
     if (f.country) sp.set("country", f.country);
     if (f.sort && f.sort !== "deals") sp.set("sort", f.sort);
     if (f.onlySale) sp.set("sale", "1");
@@ -424,6 +426,55 @@ export default function HomeClient({
                 {p.label}
               </button>
             ))}
+          </div>
+        </div>
+
+        <div className="filter-row">
+          <div className="filter-group">
+            <span>語言</span>
+            {[
+              { v: "all", label: "全部" },
+              { v: "trad", label: "繁體中文" },
+              { v: "simp", label: "簡體中文" },
+            ].map((l) => (
+              <button
+                key={l.v}
+                type="button"
+                className={`chip ${
+                  (filters.lang ?? "all") === l.v ? "active" : ""
+                }`}
+                onClick={() =>
+                  applyFilter({
+                    lang:
+                      l.v === "all"
+                        ? undefined
+                        : (l.v as "trad" | "simp"),
+                  })
+                }
+              >
+                {l.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="filter-row">
+          <div className="filter-group">
+            <span>新上市</span>
+            <button
+              type="button"
+              className={`chip ${!filters.newRelease ? "active" : ""}`}
+              onClick={() => applyFilter({ newRelease: undefined })}
+            >
+              全部
+            </button>
+            <button
+              type="button"
+              className={`chip ${filters.newRelease ? "active" : ""}`}
+              onClick={() => applyFilter({ newRelease: true })}
+            >
+              🆕 新上市
+            </button>
           </div>
         </div>
 

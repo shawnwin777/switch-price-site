@@ -16,6 +16,7 @@ import {
   getCachedLatestPriceUpdate,
   getCachedLimitedTimeFree,
   getCachedNearLowPage,
+  getCachedNewReleasesCount,
   getCachedProductTypes,
   getCachedUpcomingPage,
 } from "@/lib/cached-data";
@@ -64,6 +65,7 @@ function parseParams(searchParams: SearchParams) {
   const typeParam = first(searchParams.type);
   const demo = first(searchParams.demo);
   const players = first(searchParams.players);
+  const lang = first(searchParams.lang);
   const country = first(searchParams.country);
   const sort = first(searchParams.sort);
   const page = Math.max(1, parseInt(first(searchParams.page) ?? "1", 10) || 1);
@@ -95,6 +97,12 @@ function parseParams(searchParams: SearchParams) {
       players === "1" || players === "2" || players === "4" || players === "5"
         ? (Number(players) as 1 | 2 | 4 | 5)
         : undefined,
+    // 語言篩選 ?lang=（2026-12-06）：trad=繁體中文、simp=簡體中文。
+    // 編碼與 lib/data.ts 的 LangFilter、RPC v6 的 p_lang 同步。
+    lang: lang === "trad" || lang === "simp" ? (lang as "trad" | "simp") : undefined,
+    // 新上市篩選 ?new=1（2026-12-06）：只列最近 30 天內上市的遊戲。
+    // 編碼與 lib/data.ts 的 newRelease、RPC v7 的 p_new_release 同步。
+    newRelease: first(searchParams.new) === "1",
     country:
       country && COUNTRY_MAP[country] ? country : undefined,
     sort: (SORT_KEYS as string[]).includes(sort ?? "")
@@ -122,6 +130,8 @@ function toSearchParams(params: HomePageParams): URLSearchParams {
     sp.set("type", params.productType);
   if (params.demo != null) sp.set("demo", String(params.demo));
   if (params.players != null) sp.set("players", String(params.players));
+  if (params.lang) sp.set("lang", params.lang);
+  if (params.newRelease) sp.set("new", "1");
   if (params.country) sp.set("country", params.country);
   if (params.sort !== "deals") sp.set("sort", params.sort);
   if (params.onlySale) sp.set("sale", "1");
@@ -184,6 +194,7 @@ export default async function HomePage({
     nearLow,
     upcoming,
     historicalLow,
+    newReleases,
     limitedTimeFree,
   ] = await Promise.all([
     getCachedGamesPagePublic({
@@ -196,9 +207,10 @@ export default async function HomePage({
     getCachedLatestFx(),
     getCachedLatestPriceUpdate(),
     getCachedProductTypes(),
-    // 四格入口卡片的數字（2026-11-24 從舊首頁 f390ff07 還原）：用各列表頁
-    // 現有的快取 getter 取第 1 頁，只用 total；失敗時拋錯，接住後顯示
-    // 「資料準備中」／「資料補充中」，不能拖垮整面牆。
+    // 五格入口卡片的數字（2026-11-24 從舊首頁 f390ff07 還原；2026-12-06
+    // 加第五格「新上市遊戲」）：用各列表頁現有的快取 getter 取第 1 頁，
+    // 只用 total；失敗時拋錯，接住後顯示「資料準備中」／「資料補充中」，
+    // 不能拖垮整面牆。
     getCachedNearLowPage(1, undefined, hideAdult).catch(() => ({
       games: [],
       ratios: {},
@@ -221,6 +233,12 @@ export default async function HomePage({
       page: 1,
       totalPages: 0,
       error: "查詢失敗",
+    })),
+    // 新上市快捷卡數字（2026-12-06）：最近 30 天內上市的總數；失敗時
+    // 顯示「資料準備中」，不能拖垮整面牆。
+    getCachedNewReleasesCount(hideAdult).catch(() => ({
+      total: 0,
+      unavailable: true,
     })),
     // 限時免費（2026-12-04）：原價 > 0、現價 0、有未來截止日；
     // 失敗或 0 款時回 []，區塊直接不顯示，不拖垮牆面。
@@ -246,6 +264,8 @@ export default async function HomePage({
     Boolean(params.productType && params.productType !== "all") ||
     params.demo != null ||
     params.players != null ||
+    params.lang != null ||
+    params.newRelease ||
     Boolean(params.country) ||
     params.onlySale ||
     params.onlyMine;
@@ -298,6 +318,16 @@ export default async function HomePage({
       </div>
       <LimitedTimeFreeSection items={limitedTimeFreeItems} />
       <div className="feature-cards">
+        <Link href="/switch-price?new=1" className="feature-card">
+          <div className="feature-card-title">🆕 新上市遊戲</div>
+          <div className="feature-card-sub">
+            {newReleases.unavailable
+              ? "資料準備中"
+              : newReleases.total > 0
+                ? `${newReleases.total} 款最近 30 天上市`
+                : "目前沒有新上市的遊戲"}
+          </div>
+        </Link>
         <Link href="/upcoming" className="feature-card">
           <div className="feature-card-title">📅 準備上市</div>
           <div className="feature-card-sub">
