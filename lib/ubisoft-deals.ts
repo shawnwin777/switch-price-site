@@ -13,8 +13,14 @@ import { decodeEntities } from "./html-entities";
  *  解析方式：每款是一個 <a class="thumb-link" href="/us/{slug}/{id}.html">
  *  區塊，內含 <div class="prod-title"> 遊戲名、<div class="card-subtitle">
  *  版本、<span class="price-sales standard-price"> 特價、
- *  <span class="price-item"> 原價、<img> 官方圖片（dw/image 官方圖床）。
+ *  <img data-src="..."> 官方圖片（dw/image 官方圖床，lazy-load）。
  *  標題含 HTML 實體（&#39; 等）要解回原字。
+ *  2026-12-06 改版（特價頁不再顯示原價）：<span class="price-item">
+ *  原價整個消失、商品頁內嵌 JSON 的 price.list 也是 null、OCAPI 無
+ *  有效 client ID、Search-ShowProductGrid 回 410、CheapShark Uplay
+ *  只有 1 款在售——官方來源已拿不到原價／折扣 %，解析器改成只取特價
+ *  （badge「特價」、無折扣 %、最便宜在前）；要恢復折扣 % 需走 ITAD
+ * （Ubisoft Store 有價，需把 key 放進 Vercel env，見回報）。
  *  免費／特價分流（2026-11-26）：特價 $0 的品項是免費領取，不進
  *  UBISOFT 特價分頁，改進免費遊戲區（badge「免費」、
  *  priceLine「免費（原價 $X.XX）」、freeKinds ["pc"]）；特價 >$0
@@ -46,11 +52,15 @@ function formatUsd(amount: number): string {
 }
 
 /** 解析特價頁 HTML：每款一個 thumb-link 區塊，取遊戲名＋版本＋
- *  特價／原價＋官方圖，缺欄位或特價不低於原價的跳過。
+ *  特價＋官方圖；特價 $0 的進免費、其餘進特價分頁。
+ *  2026-12-06：原價欄位已不存在（見檔頭），不再要求原價、也不算
+ *  折扣 %；badge 改「特價」、priceLine 只寫特價（台幣＋美元）。
  *  usdToTwdRate：USD→TWD 匯率（fetchDealsPage 傳入；沒傳就自己抓一次，
  *  見 lib/fx.ts）。priceLine 台幣在前、美元在括號內
- *  （特價：NT$ 320（$9.99，原價 NT$ 1,280／$39.99）；免費：免費（原價
- *  NT$ 1,280／$39.99））。 */
+ *  （特價：NT$ 320（$9.99）；免費：免費（原價 NT$ 1,280／$39.99）——
+ *  免費品項同樣無原價可寫，priceLine 只寫「免費領取」）。
+ *  排序：無折扣 % 可排，sortKey 用特價取負數，沿用折扣大→小排序
+ *  就變成特價低→高（最便宜在前）。 */
 function parseUbisoftDeals(html: string, rate: number): DealsCarouselItem[] {
   const items: DealsCarouselItem[] = [];
   if (!html) return items;
@@ -69,19 +79,18 @@ function parseUbisoftDeals(html: string, rate: number): DealsCarouselItem[] {
     const subM = /<div class="card-subtitle">\s*([\s\S]*?)\s*<\/div>/.exec(seg);
     const saleM =
       /class="price-sales standard-price">\s*\$([0-9]+\.[0-9]{2})/.exec(seg);
-    const listM = /class="price-item">\$([0-9]+\.[0-9]{2})/.exec(seg);
+    // 2026-12-06：圖片改 lazy-load，src 是 loading-state.gif、
+    // 真圖在 data-src；先抓 data-src，舊版 src 當備援。
     const imgM =
-      /<img[^>]*src="(https:\/\/store\.ubisoft\.com\/dw\/image\/v2\/ABBS_PRD\/[^"]+)"/.exec(
+      /<img[^>]*(?:data-src|src)="(https:\/\/store\.ubisoft\.com\/dw\/image\/v2\/ABBS_PRD\/[^"]+)"/.exec(
         seg
       );
-    if (!titleM || !saleM || !listM) continue;
+    if (!titleM || !saleM) continue;
     const name = decodeEntities(titleM[1].trim());
     const edition = subM ? decodeEntities(subM[1].trim()) : "";
     const sale = parseUsdAmount(saleM[1]);
-    const list = parseUsdAmount(listM[1]);
     const image = imgM ? imgM[1].replace(/&amp;/g, "&") : "";
-    if (!name || sale == null || list == null || list <= 0 || !image)
-      continue;
+    if (!name || sale == null || !image) continue;
     const path = href.split("?")[0];
     if (!path.startsWith("/us/")) continue;
     // 免費：特價 $0——標成免費格式（freeKinds ["pc"]），
@@ -96,7 +105,7 @@ function parseUbisoftDeals(html: string, rate: number): DealsCarouselItem[] {
         image,
         url: `${UBISOFT_STORE}${path}`,
         badge: "免費",
-        priceLine: `免費（原價 ${formatTwd(usdToTwd(list, rate))}／${formatUsd(list)}）`,
+        priceLine: "免費領取",
         subLine: null,
         freeKinds: ["pc"],
         kind: "game",
@@ -105,26 +114,58 @@ function parseUbisoftDeals(html: string, rate: number): DealsCarouselItem[] {
       });
       continue;
     }
-    if (sale >= list) continue;
-    const discount = Math.round((1 - sale / list) * 100);
-    if (discount <= 0) continue;
+    // 特價：原價已無從取得（見檔頭），badge「特價」、只寫特價；
+    // 排序用特價取負數＝最便宜在前。
     items.push({
       source: "ubisoft",
       key: `ubisoft-${path}`,
       title: edition ? `${name} - ${edition}` : name,
       image,
       url: `${UBISOFT_STORE}${path}`,
-      badge: `-${discount}%`,
-      priceLine: `${formatTwd(usdToTwd(sale, rate))}（${formatUsd(sale)}，原價 ${formatTwd(usdToTwd(list, rate))}／${formatUsd(list)}）`,
+      badge: "特價",
+      priceLine: `${formatTwd(usdToTwd(sale, rate))}（${formatUsd(sale)}）`,
       // 特價頁沒有個別截止日。
       subLine: null,
       kind: "game",
-      sortKey: discount,
+      sortKey: -sale,
     });
   }
-  // 同款多版本各算一款（不同 edition 不同 key）；折扣大→小。
+  // 同款多版本各算一款（不同 edition 不同 key）；特價低→高。
   items.sort((a, b) => b.sortKey - a.sortKey || a.key.localeCompare(b.key));
   return items;
+}
+
+/** 下架檢查：特價頁偶爾列出已下架商品（店面 URL 301 到 ubisoft.com
+ *  遊戲介紹頁、買不到；2026-12-06 實測 36 款中有 5 款）。
+ *  用 HEAD（無 body）逐一確認，明確非 200 的剔除；HEAD 本身失敗
+ *  （逾時／斷線）時保留品項、不因檢查失敗誤殺整批。
+ *  36 款並行、單款 8 秒逾時；/deals 整頁每小時快取，檢查最多每小時跑一次。 */
+async function filterDelisted(
+  items: DealsCarouselItem[]
+): Promise<DealsCarouselItem[]> {
+  const checked = await Promise.all(
+    items.map(async (it) => {
+      try {
+        const res = await fetch(`${it.url}?lang=en_US`, {
+          method: "HEAD",
+          headers: { "User-Agent": USER_AGENT },
+          redirect: "manual",
+          signal: AbortSignal.timeout(8_000),
+        });
+        return { it, ok: res.status === 200 };
+      } catch {
+        return { it, ok: true };
+      }
+    })
+  );
+  const kept = checked.filter((c) => c.ok).map((c) => c.it);
+  if (kept.length !== items.length) {
+    console.warn(
+      "[ubisoft-deals] 剔除已下架商品：",
+      checked.filter((c) => !c.ok).map((c) => c.it.title)
+    );
+  }
+  return kept;
 }
 
 /** 抓 Ubisoft 特價頁前 36 款（失敗回空陣列）。
@@ -145,7 +186,7 @@ export async function fetchUbisoftDeals(
     if (items.length === 0) {
       console.warn("[ubisoft-deals] 特價頁解析出 0 款（版面可能變了）");
     }
-    return items;
+    return filterDelisted(items);
   } catch (e) {
     console.warn("[ubisoft-deals] Ubisoft 特價抓取失敗：", e);
     return [];

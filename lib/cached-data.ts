@@ -140,6 +140,9 @@ import {
  *  lib/gog-deals.ts：Epic 走 GraphQL 直連、GOG 走 CheapShark），
  *  DealsPageData 加 epicDeals／gog 欄位，key 換成 deals-page-v26，
  *  強制重算（舊快取沒有這兩個欄位）。
+ *  2026-12-06 Ubisoft 特價修復（見 lib/ubisoft-deals.ts：商店改版
+ *  拿掉原價、圖片改 lazy-load，解析器改只取特價、已下架的剔除），
+ *  key 換成 deals-page-v27，強制重算（舊快取的 UBISOFT 是 0 款）。
  *  三個新來源都走同一套機制：fetchDealsPage 裡一起抓、每小時自動更新，
  *  不用另外開 cron、不用手動同步、不用推 GitHub 更新資料；
  *  單一來源失敗回空陣列、不拖垮整頁，下次快取到期自動重抓。 */
@@ -158,7 +161,7 @@ export const getCachedDealsPage = unstable_cache(
     }
     return data;
   },
-  ["deals-page-v26"],
+  ["deals-page-v27"],
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["deals-page"] }
 );
 
