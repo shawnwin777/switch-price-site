@@ -19,7 +19,7 @@ const QUERY = `
           urlSlug
           offerType
           releaseDate
-          price {
+          price(country: $country) {
             totalPrice {
               originalPrice
               discountPrice
