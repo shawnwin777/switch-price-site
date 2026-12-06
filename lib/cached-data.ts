@@ -739,12 +739,14 @@ export const getCachedNewReleasesPage = unstable_cache(
 );
 
 /** 熱門遊戲（/bestsellers，2026-12-06）：美國 Nintendo eShop 暢銷榜
- *  前 30 名＋DB 比對結果，整包快取（榜單每天變、1 小時重抓一次；
+ *  前 48 名＋DB 比對結果，整包快取（榜單每天變、1 小時重抓一次；
  *  抓榜單是外部 fetch，fetch 端已下 cache: "no-store"，重抓才新鮮）。
  *  失敗（unavailable）或比對到 0 款時拋錯、不快取空結果，頁面端
  *  try/catch 接住後顯示「目前抓不到榜單」（跟準備上市／新上市同一套
  *  做法）；比對到部分款是正常結果（誠實顯示比對到的款數），直接快取。
- *  key 單獨開 bestsellers-v1；fetchedAt 一起快取，頁面顯示榜單更新時間。 */
+ *  key 單獨開 bestsellers-v2（2026-12-06 12:20 由 30 名改 48 名，舊
+ *  快取只有 30 款，key 換 v2 強制重算）；fetchedAt 一起快取，頁面顯示
+ *  榜單更新時間。 */
 export const getCachedBestsellers = unstable_cache(
   async (hideAdult = true): Promise<BestsellersResult> => {
     const result = await fetchBestsellersPublic(
@@ -756,7 +758,7 @@ export const getCachedBestsellers = unstable_cache(
     }
     return result;
   },
-  ["bestsellers-v1"],
+  ["bestsellers-v2"],
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["bestsellers"] }
 );
 

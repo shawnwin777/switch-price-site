@@ -15,13 +15,14 @@ export const metadata = {
 };
 
 /** 熱門遊戲列表頁（/bestsellers，2026-12-06 新增）：
- *  美國 Nintendo eShop 暢銷榜前 30 名（shawn 選方案 B）。任天堂從來
+ *  美國 Nintendo eShop 暢銷榜前 48 名（shawn 選方案 B 前 30 名，
+ *  同日 12:20 改前 48 名＝四欄 12 排）。任天堂從來
  *  不公開逐遊戲的下載次數，榜單只有名次、沒有數字，且 2025-04-30 後
  *  改照近 3 天銷售額排——頁面只寫名次／款數，絕對不寫下載次數。
  *  地區是美國（台灣官方沒有公開榜單，見 lib/bestsellers.ts）。
  *  比對不上的跳過不硬湊，頁面誠實顯示實際比對到的款數；同款不同
  *  平台版本在榜單上是兩個名次，名次照榜單保留（不合併，合併會跳號）。
- *  版式比照 /new-releases（rank-list 四欄卡片格）；30 款一頁，不分頁。
+ *  版式比照 /new-releases（rank-list 四欄卡片格）；48 款一頁，不分頁。
  *  榜單每小時重抓一次，快取失敗時顯示「目前抓不到」，不拿舊榜單當新榜單。
  *  牆頂快捷卡「🏆 熱門遊戲」連到這裡。 */
 export default async function BestsellersPage() {
@@ -52,7 +53,7 @@ export default async function BestsellersPage() {
       <BackToTop />
       <h1>🏆 熱門遊戲</h1>
       <p className="muted">
-        美國 Nintendo eShop 暢銷榜前 30 名，依近期銷售排名。任天堂不公開
+        美國 Nintendo eShop 暢銷榜前 48 名，依近期銷售排名。任天堂不公開
         下載次數，榜單只有名次、沒有下載數；台灣官方沒有公開榜單，所以
         先用美國榜。榜單每小時重新抓取一次。
       </p>

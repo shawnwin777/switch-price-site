@@ -242,7 +242,7 @@ export default async function HomePage({
       total: 0,
       unavailable: true,
     })),
-    // 熱門遊戲快捷卡數字（2026-12-06）：美國暢銷榜前 30 名比對到的
+    // 熱門遊戲快捷卡數字（2026-12-06）：美國暢銷榜前 48 名比對到的
     // 款數；失敗時顯示「資料準備中」，不能拖垮整面牆。
     getCachedBestsellers(hideAdult).catch(() => ({
       items: [],

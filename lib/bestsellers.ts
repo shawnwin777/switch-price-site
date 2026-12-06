@@ -1,7 +1,8 @@
 // 熱門遊戲（/bestsellers，2026-12-06 新增）：美國 Nintendo eShop 暢銷榜
-// 前 30 名。shawn 選了方案 B（暢銷榜前 30 名）：任天堂從來不公開逐遊戲
-// 的下載次數，榜單只有名次、沒有數字，且 2025-04-30 韌體 20.0.0 後改
-// 照近 3 天銷售額排，不再是下載數——卡片跟頁面都只寫名次／款數，
+// 前 48 名。shawn 選了方案 B（暢銷榜前 30 名），2026-12-06 12:20 改
+// 前 48 名（頁面四欄格，48 款＝12 排，比較舒服）。任天堂從來不公開
+// 逐遊戲的下載次數，榜單只有名次、沒有數字，且 2025-04-30 韌體 20.0.0
+// 後改照近 3 天銷售額排，不再是下載數——卡片跟頁面都只寫名次／款數，
 // 絕對不寫下載次數（沒有這個數字）。
 //
 // 地區選美國（2026-12-06 實查）：
@@ -11,14 +12,14 @@
 //     グ」頁，但整頁是 JS 空殼、資料走 Demandware API，curl 抓不到；
 //   - 美國店（nintendo.com/us/store/games/best-sellers/）curl 直接回
 //     200、__NEXT_DATA__ 裡就有排好序的 merchandisedGrid（99 款，
-//     含 name／nsuid／platform），取前 30 名就是榜單，穩定可抓。
+//     含 name／nsuid／platform），取前 48 名就是榜單，穩定可抓。
 // 比對（寧可漏掉、不要貼錯，跟目錄同步同一套嚴格規則）：
 //   1. NSUID 精確比對：榜單 nsuid → game_region_ids.title_id 或
 //      games.title_id（US 編號目前只有 911 款，命中率低，只當第一關）；
 //   2. 標題嚴格比對：normalizeTitle（catalog-sources.ts）正規化後
 //      完全相等才算（title_en 優先）；候選先用 ilike 核心詞縮小範圍，
 //      再逐一正規化比對，不相等的一律不要。
-//   2026-12-06 實測：前 30 名全部比對到（NSUID 4 款＋標題 26 款）。
+//   2026-12-06 實測（30 名版）：前 30 名全部比對到（NSUID 4 款＋標題 26 款）。
 //   同款不同平台版本（例：Hogwarts Legacy Switch／Switch 2、Minecraft
 //   Dungeons II Switch／Switch 2）榜單上是兩個名次，DB 裡沒有分開的
 //   Switch 2 Edition 列時會對到同一款——名次照榜單保留、平台徽章用
@@ -33,8 +34,9 @@ import type { GameWithPrices } from "./types";
 /** 美國 eShop 暢銷榜頁面（任天堂美國官網商店 Best Sellers）。 */
 export const US_BESTSELLERS_URL =
   "https://www.nintendo.com/us/store/games/best-sellers/";
-/** 榜單取前幾名（eShop 暢銷榜 Top 30，shawn 2026-12-06 選方案 B）。 */
-export const BESTSELLERS_TAKE = 30;
+/** 榜單取前幾名（eShop 暢銷榜 Top 48：shawn 2026-12-06 選方案 B 前 30 名，
+ *  同日 12:20 改前 48 名＝四欄 12 排）。 */
+export const BESTSELLERS_TAKE = 48;
 /** 榜單來源標示（頁面／卡片用；誠實標示是美國榜，不是台灣榜）。 */
 export const BESTSELLERS_SOURCE = "美國 Nintendo eShop 暢銷榜";
 
@@ -54,7 +56,7 @@ export interface BestsellerItem extends BestsellerChartEntry {
 
 export interface BestsellersResult {
   items: BestsellerItem[];
-  /** 榜單筆數（固定 30，抓到的榜單長度）。 */
+  /** 榜單筆數（固定 48，抓到的榜單長度）。 */
   chartTotal: number;
   /** 實際比對到的款數（卡片／頁面顯示這個，不寫下載次數）。 */
   matchedTotal: number;
@@ -90,7 +92,7 @@ function chartPlatform(item: {
   return "Switch";
 }
 
-/** 抓美國暢銷榜頁面、取 __NEXT_DATA__ 裡排好序的 merchandisedGrid 前 30 名。
+/** 抓美國暢銷榜頁面、取 __NEXT_DATA__ 裡排好序的 merchandisedGrid 前 48 名。
  *  結構變了（grid 不見／筆數太少／缺 name／nsuid）就拋錯，呼叫端回
  *  unavailable、不快取壞結果。 */
 export async function fetchUsBestsellersChart(): Promise<
@@ -241,7 +243,7 @@ async function matchByTitle(
 }
 
 /** 熱門遊戲列表（/bestsellers 即時版；頁面改走快取版，邏輯相同）。
- *  流程：抓美國暢銷榜前 30 名 → NSUID 精確比對 → 標題嚴格比對 →
+ *  流程：抓美國暢銷榜前 48 名 → NSUID 精確比對 → 標題嚴格比對 →
  *  成人過濾（hideAdult 時色情遊戲在 DB 層／查詢後排除）→ 依榜單名次
  *  讀遊戲＋價格。比對不上的跳過，matchedTotal 誠實顯示比對到的款數。 */
 export async function fetchBestsellersPublic(
@@ -304,7 +306,7 @@ export async function fetchBestsellersPublic(
   }
 
   // 第二關：標題嚴格比對（沒被 NSUID 比對到的才跑；單筆出錯就當
-  // 沒比對到，不拖垮整張榜單）。並行度壓在 6：26 筆同時打 PostgREST
+  // 沒比對到，不拖垮整張榜單）。並行度壓在 6：四十多筆同時打 PostgREST
   // 會讓連線閃斷（實測整批並行時偶有單筆查不到、重查也失敗；分批後
   // 穩定；下一個小時快取重抓時還會再補）。
   const titleMatched = new Map<number, string>();
