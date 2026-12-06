@@ -21,6 +21,11 @@ import { fetchUsdToTwd } from "./fx";
 //     5000 列裡的本體前 1200＋DLC 前 300」，不是全台灣特價款裡的全域
 //     前 1500。只做台灣（cc=TW），不加跨區切換——跨區帳號可能被鎖。
 //     搜尋結果沒有特價截止日，subLine 為空。
+//     新上市補充（2026-12-06 語意修正）：同一支搜尋 API、
+//     sort_by=Released_DESC、不帶 specials=1，另外抓上市日倒序的清單
+//     （本體 category1=998＋DLC 21 分開抓、0 折扣的原價列也收；
+//     2026-12-06 實測本體約 100 列／天，30 天約 3000 列），對特價清單
+//     去重後進 steamNew——新上市模式才併入顯示，切回「全部」不出現。
 //     舊的 featuredcategories specials 只回 10 款精選，搜尋失敗時才當備援。
 //     連結：https://store.steampowered.com/app/<id>/
 //   Steam 限時免費領取（免費遊戲分頁的 Steam 部分）：同一支特價搜尋 API
@@ -111,6 +116,10 @@ export interface DealsCarouselItem {
    *  沒有的來源（PS、EA、Ubisoft、Fanatical、PS Plus、免費遊戲）不填，
    *  前端只在有這欄的品項上判斷新上市。 */
   releaseDate?: string;
+  /** 只給「新上市」模式的補充品項用：true＝30 天內上市、但目前沒有特價
+   *  （原價顯示，badge「新上市」）；這類品項只進 steamNew／newItems
+   *  陣列，不進特價清單，切回「全部」時不顯示（見下方新上市語意）。 */
+  isNewReleaseOnly?: boolean;
   /** 排序鍵：Steam 折扣大→小；Epic 進行中（依截止日近→遠）在前、下週預告在後。 */
   sortKey: number;
 }
@@ -120,6 +129,11 @@ export interface DealsPageData {
   items: DealsCarouselItem[];
   /** Steam 特價完整清單（不截斷；不含 100% 限時免費，那些在 steamFree）。 */
   steam: DealsCarouselItem[];
+  /** Steam 新上市補充清單（2026-12-06 語意修正，見下方）：
+   *  30 天內上市、但目前沒有特價的遊戲（原價顯示，badge「新上市」），
+   *  由 Released_DESC 搜尋另外抓、已對 steam／steamFree 去重；
+   *  只有「新上市」模式才併入顯示，切回「全部」時不出現。 */
+  steamNew: DealsCarouselItem[];
   /** Steam 限時免費領取（折扣 100% 的付費遊戲，可永久保留）。 */
   steamFree: DealsCarouselItem[];
   /** Epic 本週免費遊戲。 */
@@ -166,10 +180,13 @@ export interface DealsPageData {
 const STEAM_URL =
   "https://store.steampowered.com/api/featuredcategories/?cc=TW&l=tchinese";
 /** Steam 特價搜尋 API（回 results_html；一次最多 100 列）。
- *  sort_by 由呼叫端帶（預設 _ASC；限時免費另用 Price_ASC 抓一頁）。 */
+ *  sort_by 由呼叫端帶（預設 _ASC；限時免費另用 Price_ASC 抓一頁）。
+ *  specials=1 由 fetchSteamSearchPage 的 specials 參數決定（預設 true）；
+ *  新上市補充抓取要 specials=false——不然 0 折扣的原價遊戲永遠不會出現
+ *  （2026-12-06 實測：specials=1 時新上市抓取 2965 款全是有折扣的）。 */
 const STEAM_SEARCH_URL =
   "https://store.steampowered.com/search/results/?query" +
-  "&dynamic_data=&specials=1&infinite=1&cc=TW&l=tchinese";
+  "&dynamic_data=&infinite=1&cc=TW&l=tchinese";
 /** 每平台分頁取的前 1200 款（2026-11-23 從 200 改成 350、再改成 510；
  *  2026-11-24 從 510 改成 900；2026-11-26 Steam 改成 1200——特價列隊很大，
  *  只取 900 的話 50% 折扣的款式排不進來）。
@@ -203,8 +220,29 @@ function formatTaipeiDate(iso: string | null | undefined): string | null {
 
 /** 新上市天數（2026-12-06，/deals 與 /console 的「新上市」篩選）：
  *  上市日 releaseDate 在最近 30 天內（含今天，台北日期）；未來上市
- *  （預購）不算；沒有 releaseDate 的品項一律不算新上市。 */
+ *  （預購）不算；沒有 releaseDate 的品項一律不算新上市。
+ *  語意（2026-12-06 shawn 原則）：新上市跟特價沒關係，只看上市日——
+ *  沒特價的新遊戲也要進新上市清單（原價顯示、badge「新上市」），
+ *  不能只在特價清單裡面篩。Steam 由 Released_DESC 搜尋另外抓
+ *  （fetchSteamNewReleases）、Xbox 由 Reco「New」清單另外抓
+ *  （lib/xbox-deals.ts／xbox-console-deals.ts 的 fetchXboxNewReleases），
+ *  兩邊都對特價清單去重、只留特價清單沒有的；PS／EA／Ubisoft／
+ *  Fanatical／PS Plus／免費遊戲沒有上市日資料來源，做不到、不硬湊。 */
 export const NEW_RELEASE_DAYS = 30;
+
+/** 新上市截止日（台北日期 YYYY-MM-DD）：今天往前 NEW_RELEASE_DAYS 天。
+ *  上市日 >= 這個日期（且 <= 今天）才算新上市；新上市抓取的停表條件用。 */
+export function newReleaseCutoffISO(nowMs = Date.now()): string {
+  const today = taipeiTodayISO(nowMs);
+  const todayMs = Date.UTC(
+    Number(today.slice(0, 4)),
+    Number(today.slice(5, 7)) - 1,
+    Number(today.slice(8, 10))
+  );
+  return new Date(todayMs - NEW_RELEASE_DAYS * 86400000)
+    .toISOString()
+    .slice(0, 10);
+}
 
 /** 台北今天的 YYYY-MM-DD（Intl en-CA 格式即 YYYY-MM-DD）。 */
 export function taipeiTodayISO(nowMs = Date.now()): string {
@@ -380,8 +418,15 @@ function formatTwdAmount(amount: number): string {
 /** 解析特價搜尋一頁的 results_html，取 app id、名稱、折扣％、台幣價。
  *  列結構（實測）：<a href=".../app/<id>/..." class="search_result_row ...">
  *  內含 <span class="title">、discount_block（data-discount、data-price-final）
- *  與 discount_original_price／discount_final_price。缺欄位的列跳過。 */
-function parseSteamSearchPage(html: string): DealsCarouselItem[] {
+ *  與 discount_original_price／discount_final_price。缺欄位的列跳過。
+ *  acceptNoDiscount（2026-12-06，新上市補充抓取用）：true 時 0 折扣的列
+ *  也收（原價顯示、badge「新上市」、標 isNewReleaseOnly）；false 時
+ *  （特價搜尋）0 折扣的列照舊跳過。0 折扣列的價格取 discount_final_price
+ *  文字（「NT$ 428.00」），沒有價格的列（免費遊玩、未定價）跳過。 */
+function parseSteamSearchPage(
+  html: string,
+  acceptNoDiscount = false
+): DealsCarouselItem[] {
   const items: DealsCarouselItem[] = [];
   if (!html) return items;
   const rowRe =
@@ -411,7 +456,13 @@ function parseSteamSearchPage(html: string): DealsCarouselItem[] {
     if (original && final != null && final < original) {
       discount = Math.round((1 - final / original) * 100);
     }
-    if (!Number.isFinite(discount) || discount <= 0) continue;
+    if (!Number.isFinite(discount)) continue;
+    // 0 折扣的列：特價搜尋跳過；新上市補充抓取（acceptNoDiscount）才收，
+    // 要有價格才算（免費遊玩／未定價沒有價格，跳過）。
+    if (discount <= 0) {
+      if (!acceptNoDiscount) continue;
+      if (final == null || final <= 0) continue;
+    }
     const isFree = discount === 100;
     if (isFree) {
       // 限時免費領取：付費遊戲降到 0 元（有原價、特價 0 元）才算；
@@ -421,11 +472,15 @@ function parseSteamSearchPage(html: string): DealsCarouselItem[] {
     } else if (final == null || final <= 0) {
       continue;
     }
+    // 沒特價的新上市：原價顯示、badge「新上市」，不要顯示折扣。
+    const isNewOnly = acceptNoDiscount && discount === 0;
     const priceLine = isFree
       ? `免費（原價 ${formatTwdAmount(original as number)}）`
-      : original
-        ? `${formatTwdAmount(final as number)}（原價 ${formatTwdAmount(original)}）`
-        : formatTwdAmount(final as number);
+      : isNewOnly
+        ? formatTwdAmount(final as number)
+        : original
+          ? `${formatTwdAmount(final as number)}（原價 ${formatTwdAmount(original)}）`
+          : formatTwdAmount(final as number);
     // 上市日：搜尋列的 search_released（tchinese 語系「2025 年 3 月 4 日」）；
     // 解析不到就不填，該品項不參與新上市篩選（見 parseSteamReleaseDate）。
     const relM = /search_released[^>]*>([\s\S]*?)</.exec(body);
@@ -437,27 +492,33 @@ function parseSteamSearchPage(html: string): DealsCarouselItem[] {
       // 搜尋列只有 231x87 小圖；卡片用標準 460x215 header 圖。
       image: `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${appId}/header.jpg`,
       url: `https://store.steampowered.com/app/${appId}/`,
-      badge: isFree ? "限時免費" : `-${discount}%`,
+      badge: isFree ? "限時免費" : isNewOnly ? "新上市" : `-${discount}%`,
       priceLine,
       // 搜尋結果沒有特價截止日。
       subLine: null,
       sortKey: discount,
       ...(releaseDate ? { releaseDate } : {}),
+      ...(isNewOnly ? { isNewReleaseOnly: true as const } : {}),
     });
   }
   return items;
 }
 
 /** 抓一頁 Steam 特價搜尋（results_html 解析；失敗時拋錯，呼叫端處理）。
- *  category1 選填：998＝遊戲本體、21＝DLC；不傳則混合（本體＋DLC＋其他）。 */
+ *  category1 選填：998＝遊戲本體、21＝DLC；不傳則混合（本體＋DLC＋其他）。
+ *  acceptNoDiscount 透傳給 parseSteamSearchPage（新上市補充抓取用）。
+ *  specials：true＝只抓特價（預設，特價搜尋＋限時免費都用它）；
+ *  false＝不帶 specials=1（新上市補充抓取：要收到 0 折扣的原價遊戲）。 */
 async function fetchSteamSearchPage(
   start: number,
   count: number,
   sortBy = "_ASC",
-  category1?: number
+  category1?: number,
+  acceptNoDiscount = false,
+  specials = true
 ): Promise<{ items: DealsCarouselItem[]; totalCount: number }> {
   const res = await fetch(
-    `${STEAM_SEARCH_URL}&sort_by=${sortBy}&start=${start}&count=${count}` +
+    `${STEAM_SEARCH_URL}${specials ? "&specials=1" : ""}&sort_by=${sortBy}&start=${start}&count=${count}` +
       (category1 != null ? `&category1=${category1}` : ""),
     {
       headers: { Accept: "application/json", "User-Agent": USER_AGENT },
@@ -471,9 +532,73 @@ async function fetchSteamSearchPage(
     total_count?: number;
   };
   return {
-    items: parseSteamSearchPage(data.results_html ?? ""),
+    items: parseSteamSearchPage(data.results_html ?? "", acceptNoDiscount),
     totalCount: data.total_count ?? 0,
   };
+}
+
+/** 抓 Steam 新上市補充清單（2026-12-06 語意修正）：Released_DESC（上市日
+ *  倒序）搜尋，本體（category1=998）＋DLC（category1=21）分開抓，
+ *  0 折扣的原價列也收（acceptNoDiscount＋specials=false；有特價的列也收，
+ *  之後對特價清單去重、特價版優先）。頁面依上市日倒序，所以最後一頁
+ *  最舊的上市日一旦超出 30 天、後面只會更舊，立刻停表；每類最多
+ *  40 頁（4000 列）封頂。2026-12-06 實測密度：本體約 100 列／天，
+ *  30 天約 3000 列。 */
+const NEW_RELEASE_MAX_PAGES = 40;
+
+async function fetchSteamNewReleases(): Promise<DealsCarouselItem[]> {
+  const cutoff = newReleaseCutoffISO();
+  const items: DealsCarouselItem[] = [];
+  for (const { category1, kind } of [
+    { category1: 998, kind: "game" as const },
+    { category1: 21, kind: "dlc" as const },
+  ]) {
+    let start = 0;
+    for (
+      let batch = 0;
+      batch < NEW_RELEASE_MAX_PAGES / 10;
+      batch++
+    ) {
+      const starts = Array.from({ length: 10 }, (_, i) => start + i * 100);
+      const settled = await Promise.allSettled(
+        starts.map((s) =>
+          fetchSteamSearchPage(s, 100, "Released_DESC", category1, true, false)
+        )
+      );
+      // 停表看「最後一頁」（最舊的那頁）的最舊上市日：頁面依上市日倒序，
+      // 最後一頁最舊的上市日一旦超出 30 天、後面只會更舊。不能用整批
+      // 最小值——個別列的上市日偶爾會亂跳（specials=1 實測曾出現
+      // 2025-07-22 的列），用整批最小值會誤停、漏掉後面的新遊戲。
+      let lastPageMinDate: string | null = null;
+      let anyOk = false;
+      for (const s of settled) {
+        if (s.status !== "fulfilled") continue;
+        anyOk = true;
+        let pageMin: string | null = null;
+        for (const it of s.value.items) {
+          if (
+            it.releaseDate &&
+            (!pageMin || it.releaseDate < pageMin)
+          ) {
+            pageMin = it.releaseDate;
+          }
+          // 只留 30 天內上市者：最後一批的尾頁可能超出截止日；沒上市日
+          // 的列在新上市模式也顯示不出來，一併不留。
+          if (isNewRelease(it.releaseDate)) {
+            items.push({ ...it, kind });
+          }
+        }
+        lastPageMinDate = pageMin ?? lastPageMinDate;
+      }
+      start += 1000;
+      // 停表：最後一頁最舊的上市日已在 30 天截止日之前（未來上市日不會
+      // 出現在已上市搜尋裡，所以只認「比截止日舊」）；整批失敗也停
+      // （避免空轉）。
+      if (lastPageMinDate && lastPageMinDate < cutoff) break;
+      if (!anyOk) break;
+    }
+  }
+  return items;
 }
 
 /** 抓 Steam 特價搜尋：本體（category1=998）前 25 頁＋DLC（category1=21）
@@ -695,9 +820,11 @@ export async function fetchDealsPage(): Promise<DealsPageData> {
   // er-api 即時、失敗退靜態快照，見 lib/fx.ts），三家共用同一匯率、
   // 不用各抓一次。整頁每小時快取，匯率每小時也只抓一次。
   const usdToTwdRate = await fetchUsdToTwd();
-  const [steamSearch, epicRes, freeRes, eaRes, ubiRes, fanRes] =
+  const [steamSearch, steamNewRes, epicRes, freeRes, eaRes, ubiRes, fanRes] =
     await Promise.allSettled([
       fetchSteamSearchTop(),
+      // 新上市補充（Released_DESC 另外抓，失敗不拖垮特價清單）。
+      fetchSteamNewReleases(),
       fetchJson(EPIC_URL),
       fetchFreeGames(),
       fetchEaDeals(usdToTwdRate),
@@ -714,6 +841,26 @@ export async function fetchDealsPage(): Promise<DealsPageData> {
     steamTotalCount = steamSearch.value.totalCount;
   } else {
     console.warn("[deals-carousel] Steam 搜尋失敗：", steamSearch.reason);
+  }
+  // 新上市補充清單：對特價清單（steam＋steamFree）去重，特價版優先
+  // （同一款已在特價清單裡的，留特價版、不要重複出現）；失敗回空陣列，
+  // 新上市模式退回只篩特價清單（舊行為）。
+  const steamNew: DealsCarouselItem[] = [];
+  if (steamNewRes.status === "fulfilled") {
+    const seen = new Set([
+      ...steamItems.map((it) => it.key),
+      ...steamFree.map((it) => it.key),
+    ]);
+    for (const it of steamNewRes.value) {
+      if (seen.has(it.key)) continue;
+      seen.add(it.key);
+      steamNew.push(it);
+    }
+  } else {
+    console.warn(
+      "[deals-carousel] Steam 新上市補充抓取失敗：",
+      steamNewRes.reason
+    );
   }
   if (steamItems.length === 0 && steamFree.length === 0) {
     try {
@@ -793,6 +940,7 @@ export async function fetchDealsPage(): Promise<DealsPageData> {
   return {
     items,
     steam: steamItems,
+    steamNew,
     steamFree,
     epicCurrent,
     epicUpcoming,

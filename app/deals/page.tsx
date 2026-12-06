@@ -52,6 +52,7 @@ export const metadata = {
 const EMPTY_DEALS: DealsPageData = {
   items: [],
   steam: [],
+  steamNew: [],
   steamFree: [],
   epicCurrent: [],
   epicUpcoming: [],
@@ -73,6 +74,7 @@ const EMPTY_DEALS: DealsPageData = {
 };
 const EMPTY_XBOX_PC: XboxPcDealsData = {
   items: [],
+  newItems: [],
   fetchedAt: "",
   totalCount: 0,
   shownCount: 0,
@@ -135,6 +137,9 @@ export default async function DealsPage({
   const freeGamesUpcoming = filterPornItems(deals.freeGamesUpcoming, hideAdult);
   const steamFree = filterPornItems(deals.steamFree, hideAdult);
   const steam = filterPornItems(deals.steam, hideAdult);
+  // 新上市補充清單（30 天內上市、未特價的原價遊戲）同樣過成人過濾。
+  const steamNew = filterPornItems(deals.steamNew, hideAdult);
+  const xboxNew = filterPornItems(xbox.newItems, hideAdult);
   const ea = filterPornItems(deals.ea, hideAdult);
   const ubisoft = filterPornItems(deals.ubisoft, hideAdult);
   const fanatical = filterPornItems(deals.fanatical, hideAdult);
@@ -185,9 +190,11 @@ export default async function DealsPage({
         freeGamesUpcoming={freeGamesUpcoming}
         steamFree={steamFree}
         steam={steam}
+        steamNew={steamNew}
         steamTotalCount={deals.steamTotalCount}
         steamFromFallback={deals.steamFromFallback}
         xbox={xboxItems}
+        xboxNew={xboxNew}
         xboxTotalCount={xbox.totalCount}
         gamepass={gamepassItems}
         gamepassTotalCount={gamepassPc.totalCount}

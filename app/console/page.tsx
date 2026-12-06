@@ -50,6 +50,7 @@ export const metadata = {
  *  見 lib/ps-plus.ts），都只列本期／本月新進、不列整個目錄。 */
 const EMPTY_XBOX_CONSOLE: XboxConsoleDealsData = {
   items: [],
+  newItems: [],
   fetchedAt: "",
   totalCount: 0,
   shownCount: 0,
@@ -126,6 +127,8 @@ export default async function ConsolePage({
   // 附註文案維持原口徑。
   const hideAdult = !showAdult;
   const xboxConsoleItems = filterPornItems(xboxConsole.items, hideAdult);
+  // 新上市補充清單（30 天內上市、未特價的原價遊戲）同樣過成人過濾。
+  const xboxConsoleNew = filterPornItems(xboxConsole.newItems, hideAdult);
   const psItems = filterPornItems(ps.items, hideAdult);
   const gamepassItems = filterPornItems(gamepassConsole.items, hideAdult);
   const psplusItems = filterPornItems(psplus.items, hideAdult);
@@ -166,6 +169,7 @@ export default async function ConsolePage({
       </p>
       <ConsoleTabs
         xboxConsole={xboxConsoleItems}
+        xboxConsoleNew={xboxConsoleNew}
         xboxConsoleTotalCount={xboxConsole.totalCount}
         ps={psItems}
         psTotalCount={ps.totalCount}

@@ -54,6 +54,7 @@ const TABS: { key: TabKey; label: string }[] = [
  *  只在區內顯示「目前沒有資訊，請稍後再試」。 */
 export default function ConsoleTabs({
   xboxConsole,
+  xboxConsoleNew,
   xboxConsoleTotalCount,
   ps,
   psTotalCount,
@@ -69,6 +70,9 @@ export default function ConsoleTabs({
   initialNew,
 }: {
   xboxConsole: DealsCarouselItem[];
+  /** XBOX 家機新上市補充（30 天內上市、未特價的原價遊戲，見
+   *  lib/xbox-console-deals.ts newItems；只有新上市模式才併入顯示）。 */
+  xboxConsoleNew: DealsCarouselItem[];
   xboxConsoleTotalCount: number;
   ps?: DealsCarouselItem[];
   psTotalCount?: number;
@@ -174,9 +178,27 @@ export default function ConsoleTabs({
   //  （Display Catalog OriginalReleaseDate）；PlayStation（GraphQL
   //  回傳沒有上市日欄位）、PS Plus、免費遊戲沒有上市日資料，不顯示、
   //  不硬篩。
+  //  語意（2026-12-06 shawn 原則）：新上市跟特價沒關係——新上市模式
+  //  併入補充清單（xboxConsoleNew：30 天內上市、未特價的原價遊戲），
+  //  切回「全部」時只顯示特價清單（補充清單不出現）。新上市模式依
+  //  上市日新→舊排（不是折扣大→小）。
+  /** 特價清單＋新上市補充清單合併（補充品項 key 不重複才併入；
+   *  伺服器端已去重，這裡再防一次）。 */
+  const mergeNew = (base: DealsCarouselItem[], extra: DealsCarouselItem[]) => {
+    const seen = new Set(base.map((it) => it.key));
+    return [...base, ...extra.filter((it) => !seen.has(it.key))];
+  };
+  /** 新上市模式排序：上市日新→舊，同日再按折扣大→小。 */
+  const sortByReleaseDesc = (items: DealsCarouselItem[]) =>
+    [...items].sort(
+      (a, b) =>
+        (b.releaseDate ?? "").localeCompare(a.releaseDate ?? "") ||
+        b.sortKey - a.sortKey
+    );
+  const xboxConsoleAll = mergeNew(xboxConsole, xboxConsoleNew ?? []);
   const hasNewData = (key: TabKey) =>
     key === "xbox-console"
-      ? xboxConsoleList.some((it) => it.releaseDate)
+      ? xboxConsoleAll.some((it) => it.releaseDate)
       : key === "gamepass"
         ? gamepassList.some((it) => it.releaseDate)
         : false;
@@ -186,8 +208,16 @@ export default function ConsoleTabs({
   const newCount = (items: DealsCarouselItem[]) =>
     items.filter((it) => isNewRelease(it.releaseDate)).length;
   const applyNew = (items: DealsCarouselItem[]) =>
-    newOnly ? items.filter((it) => isNewRelease(it.releaseDate)) : items;
-  const xboxConsoleVisible = applyNew(xboxConsoleFiltered);
+    newOnly
+      ? sortByReleaseDesc(
+          items.filter((it) => isNewRelease(it.releaseDate))
+        )
+      : items;
+  // 新上市模式：分類篩選後再併補充清單、篩 30 天內、依上市日排；
+  // 全部模式：維持特價清單（補充清單不出現）。
+  const xboxConsoleVisible = newOnly
+    ? applyNew(kindFiltered(xboxConsoleAll, xboxConsoleFilter))
+    : xboxConsoleFiltered;
   const gamepassVisible = applyNew(gamepassFiltered);
 
   /** 分頁 URL：?tab= 一定帶，?page= 只有 >1 才帶（第 1 頁保持短網址），
@@ -435,8 +465,15 @@ export default function ConsoleTabs({
 
   /** 「新上市」篩選列（全部／新上市，附新上市款數；跟分類同一套寫法）。
    *  只在有上市日資料的分頁顯示（由呼叫端 hasNewData 把關）。切換時回到
-   *  第 1 頁、?new=1 進 URL、可分享連結；數字是「分類篩選後」的新上市款數。 */
-  const renderNewFilter = (tab: TabKey, items: DealsCarouselItem[]) => (
+   *  第 1 頁、?new=1 進 URL、可分享連結。
+   *  saleItems＝分類篩選後的特價清單（「全部」的數字）；mergedItems＝
+   *  同分類再併新上市補充清單（「新上市」的數字，含未特價的原價遊戲）。
+   *  2026-12-06 語意修正：新上市跟特價沒關係，有沒有特價都算。 */
+  const renderNewFilter = (
+    tab: TabKey,
+    saleItems: DealsCarouselItem[],
+    mergedItems: DealsCarouselItem[]
+  ) => (
     <>
       <div className="deals-filter-row">
         <h3 className="deals-subhead">上市</h3>
@@ -451,7 +488,7 @@ export default function ConsoleTabs({
               window.history.replaceState(null, "", tabUrl(tab, 1, false));
             }}
           >
-            全部 ({items.length})
+            全部 ({saleItems.length})
           </button>
           <button
             type="button"
@@ -463,11 +500,13 @@ export default function ConsoleTabs({
               window.history.replaceState(null, "", tabUrl(tab, 1, true));
             }}
           >
-            🆕 新上市 ({newCount(items)})
+            🆕 新上市 ({newCount(mergedItems)})
           </button>
         </div>
       </div>
-      <p className="muted">新上市＝上市日在最近 30 天內（含今天）。</p>
+      <p className="muted">
+        新上市＝上市日在最近 30 天內（含今天），有沒有特價都算。
+      </p>
     </>
   );
 
@@ -513,7 +552,11 @@ export default function ConsoleTabs({
             "XBOX 家機分類"
           )}
           {hasNewData("xbox-console") &&
-            renderNewFilter("xbox-console", xboxConsoleFiltered)}
+            renderNewFilter(
+              "xbox-console",
+              xboxConsoleFiltered,
+              kindFiltered(xboxConsoleAll, xboxConsoleFilter)
+            )}
           {xboxConsolePage.length > 0 ? (
             <div className="deals-grid">
               {xboxConsolePage.map((item) => (
@@ -521,7 +564,7 @@ export default function ConsoleTabs({
               ))}
             </div>
           ) : newOnly && xboxConsoleList.length > 0 ? (
-            <p className="muted">最近 30 天內上市的特價目前沒有。</p>
+            <p className="muted">最近 30 天內上市的遊戲目前沒有。</p>
           ) : xboxConsoleFilter !== "all" && xboxConsoleList.length > 0 ? (
             <p className="muted">這個分類目前沒有項目。</p>
           ) : (
@@ -615,7 +658,7 @@ export default function ConsoleTabs({
             "XGP 家機分類"
           )}
           {hasNewData("gamepass") &&
-            renderNewFilter("gamepass", gamepassFiltered)}
+            renderNewFilter("gamepass", gamepassFiltered, gamepassFiltered)}
           {gamepassPage.length > 0 ? (
             <div className="deals-grid">
               {gamepassPage.map((item) => (

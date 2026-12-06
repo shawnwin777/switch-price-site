@@ -21,13 +21,22 @@
 // 沒有才用 Screenshot／BoxArt。連結用 apps.microsoft.com/detail/<id>（免 slug）。
 // 快取：呼叫端用 lib/cached-data.ts 的 unstable_cache 包一層（1 小時），
 // 頁面每次載入不直接打 Microsoft API。任一段失敗回空陣列、該區塊顯示空狀態。
+// 新上市補充（2026-12-06 語意修正）：Reco listName=New 清單（5 頁、
+// 去重後約 405 個 id）＋Display Catalog 補資料，再用 OriginalReleaseDate
+// 過濾 30 天內上市——New 清單是微軟精選池、不是依上市日排序，
+// 2026-12-06 實測 405 款裡只有 6 款 30 天內上市，覆蓋很薄，
+// 如實記錄；沒特價的原價顯示（badge「新上市」）。
 // ============================================================================
 
 import type { DealsCarouselItem } from "./deals-carousel";
-import { toTaipeiDateISO } from "./deals-carousel";
+import { isNewRelease, toTaipeiDateISO } from "./deals-carousel";
 
 export interface XboxPcDealsData {
   items: DealsCarouselItem[];
+  /** 新上市補充清單（2026-12-06 語意修正）：Reco「New」清單裡 30 天內
+   *  上市、但目前沒有特價的遊戲（原價顯示，badge「新上市」），已對
+   *  特價清單去重；只有「新上市」模式才併入顯示，切回「全部」時不出現。 */
+  newItems: DealsCarouselItem[];
   /** 抓取時間（ISO），除錯／快取觀察用。 */
   fetchedAt: string;
   /** 台灣 PC 商店特價總數（清單 API 的 totalCount）。 */
@@ -244,11 +253,181 @@ function parseProducts(data: unknown): DealsCarouselItem[] {
   return items;
 }
 
+/** 新上市補充（2026-12-06 語意修正）：Reco「New」清單＋Display Catalog。
+ *  注意：Reco 的 New 清單是微軟精選的新品池、不是依上市日排序
+ *  （2026-12-06 實測第 1 頁就有 Minecraft 2022、糖果傳奇 2017 這種
+ *  老遊戲），所以一定要再用 MarketProperties.OriginalReleaseDate
+ *  過濾 30 天內上市；5 頁共 405 個 id 裡只有 6 款 30 天內上市，
+ *  覆蓋很薄——這是來源本身的限制，如實記錄、不硬湊。
+ *  沒特價的原價顯示（badge「新上市」）；有特價的也收（之後對特價
+ *  清單去重、特價版優先）。 */
+const NEW_LIST_BASE =
+  "https://apps.microsoft.com/api/Reco/GetComputedProductsList" +
+  "?gl=TW&hl=zh-Hant-TW&listName=New" +
+  "&filteredCategories=AllProducts&mediaType=games";
+/** New 清單取前 5 頁（共 500 個 id，實測去重後約 405 款）。 */
+const NEW_LIST_PAGES = 5;
+
+function parseNewProducts(
+  data: unknown,
+  platform: "pc" | "console"
+): DealsCarouselItem[] {
+  const root = data as { Products?: CatalogProduct[] } | null;
+  const products = Array.isArray(root?.Products) ? root!.Products! : [];
+  const items: DealsCarouselItem[] = [];
+  for (const p of products) {
+    const id = p.ProductId;
+    const props = p.LocalizedProperties?.[0];
+    const title = props?.ProductTitle;
+    if (!id || !title) continue;
+    const wanted = platform === "pc" ? "Windows.Desktop" : "Windows.Xbox";
+    const firstAvail =
+      p.DisplaySkuAvailabilities?.[0]?.Availabilities?.[0];
+    const platforms =
+      (
+        firstAvail as unknown as {
+          Conditions?: {
+            ClientConditions?: {
+              AllowedPlatforms?: { PlatformName?: string }[];
+            };
+          };
+        }
+      )?.Conditions?.ClientConditions?.AllowedPlatforms?.map(
+        (x) => x.PlatformName
+      ) ?? [];
+    if (!platforms.includes(wanted)) continue;
+    // 全部台幣購買選項裡找最低價那個（不要求有折扣；沒特價就是原價）。
+    let best: { msrp: number; list: number } | null = null;
+    for (const sku of p.DisplaySkuAvailabilities ?? []) {
+      for (const av of sku.Availabilities ?? []) {
+        const price = av.OrderManagementData?.Price;
+        const msrp = price?.MSRP;
+        const list = price?.ListPrice;
+        if (
+          price?.CurrencyCode !== "TWD" ||
+          typeof msrp !== "number" ||
+          typeof list !== "number" ||
+          msrp <= 0 ||
+          list <= 0
+        )
+          continue;
+        if (!best || list < best.list) best = { msrp, list };
+      }
+    }
+    if (!best) continue;
+    const image = pickImage(props?.Images);
+    if (!image) continue;
+    const releaseDate = toTaipeiDateISO(
+      p.MarketProperties?.[0]?.OriginalReleaseDate
+    );
+    // 只留 30 天內上市的（未來上市不算、沒日期不算）。
+    if (!isNewRelease(releaseDate)) continue;
+    const kind: "game" | "dlc" =
+      p.ProductType === "AddOn" ? "dlc" : "game";
+    const onSale = best.list < best.msrp;
+    const discount = onSale
+      ? Math.round((1 - best.list / best.msrp) * 100)
+      : 0;
+    items.push({
+      source: "xbox",
+      // key 跟特價清單同一套（PC：xbox-<id>、家機：xbox-console-<id>），
+      // 去重時才能對上特價版。
+      key: platform === "pc" ? `xbox-${id}` : `xbox-console-${id}`,
+      title,
+      image,
+      url: `https://apps.microsoft.com/detail/${id}?hl=zh-Hant&gl=TW`,
+      badge: onSale ? `-${discount}%` : "新上市",
+      priceLine: onSale
+        ? `${formatTwd(best.list)}（原價 ${formatTwd(best.msrp)}）`
+        : formatTwd(best.list),
+      subLine: null,
+      kind,
+      // 新上市模式依上市日新→舊排，sortKey 備用（同日再按折扣排）。
+      sortKey: discount,
+      ...(releaseDate ? { releaseDate } : {}),
+      ...(!onSale ? { isNewReleaseOnly: true as const } : {}),
+    });
+  }
+  return items;
+}
+
+/** 抓 Reco「New」清單裡 30 天內上市的遊戲（PC）。單一環節失敗回空。 */
+export async function fetchXboxNewReleases(
+  platform: "pc" | "console"
+): Promise<DealsCarouselItem[]> {
+  let ids: string[] = [];
+  try {
+    const pages = await Promise.allSettled(
+      Array.from({ length: NEW_LIST_PAGES }, (_, i) =>
+        fetchJson(
+          `${NEW_LIST_BASE}&pgNo=${i + 1}&noItems=${LIST_PAGE_SIZE}`
+        )
+      )
+    );
+    for (const p of pages) {
+      if (p.status !== "fulfilled") continue;
+      const list = p.value as {
+        productsList?: { productId?: string }[];
+      };
+      for (const prod of list.productsList ?? []) {
+        if (typeof prod.productId === "string" && prod.productId) {
+          ids.push(prod.productId);
+        }
+      }
+    }
+    ids = [...new Set(ids)];
+  } catch (e) {
+    console.warn("[xbox-deals] 新上市清單抓取失敗：", e);
+    return [];
+  }
+  if (ids.length === 0) return [];
+  const batches: string[][] = [];
+  for (let i = 0; i < ids.length; i += CATALOG_BATCH_SIZE) {
+    batches.push(ids.slice(i, i + CATALOG_BATCH_SIZE));
+  }
+  const items: DealsCarouselItem[] = [];
+  try {
+    for (let i = 0; i < batches.length; i += CATALOG_CONCURRENCY) {
+      const chunk = batches.slice(i, i + CATALOG_CONCURRENCY);
+      const settled = await Promise.allSettled(
+        chunk.map(async (batch) => {
+          const url =
+            `${CATALOG_URL}?market=TW&languages=zh-Hant` +
+            `&bigIds=${encodeURIComponent(batch.join(","))}` +
+            `&MS-CV=${encodeURIComponent(MS_CV)}`;
+          return parseNewProducts(await fetchJson(url), platform);
+        })
+      );
+      for (const s of settled) {
+        if (s.status === "fulfilled") items.push(...s.value);
+        else console.warn("[xbox-deals] 新上市 Display Catalog 其中一批失敗：", s.reason);
+      }
+    }
+  } catch (e) {
+    console.warn("[xbox-deals] 新上市 Display Catalog 補資料失敗：", e);
+    return [];
+  }
+  // 去重（同一款多個版本時留第一個），上市日新→舊。
+  const seen = new Set<string>();
+  return items
+    .filter((it) => {
+      if (seen.has(it.key)) return false;
+      seen.add(it.key);
+      return true;
+    })
+    .sort(
+      (a, b) =>
+        (b.releaseDate ?? "").localeCompare(a.releaseDate ?? "") ||
+        b.sortKey - a.sortKey
+    );
+}
+
 /** 抓台灣 PC 商店特價（前 900 款，折扣大→小）。單一環節失敗回空。 */
 export async function fetchXboxPcDeals(): Promise<XboxPcDealsData> {
   const nowMs = Date.now();
   const empty: XboxPcDealsData = {
     items: [],
+    newItems: [],
     fetchedAt: new Date(nowMs).toISOString(),
     totalCount: 0,
     shownCount: 0,
@@ -320,8 +499,22 @@ export async function fetchXboxPcDeals(): Promise<XboxPcDealsData> {
     console.warn("[xbox-deals] Display Catalog 補資料失敗：", e);
     return { ...empty, totalCount };
   }
+  // 新上市補充（Reco「New」清單另外抓，失敗不拖垮特價清單）：
+  // 對特價清單去重，特價版優先。
+  let newItems: DealsCarouselItem[] = [];
+  try {
+    const seen = new Set(items.map((it) => it.key));
+    newItems = (await fetchXboxNewReleases("pc")).filter((it) => {
+      if (seen.has(it.key)) return false;
+      seen.add(it.key);
+      return true;
+    });
+  } catch (e) {
+    console.warn("[xbox-deals] 新上市補充抓取失敗：", e);
+  }
   return {
     items,
+    newItems,
     fetchedAt: new Date(nowMs).toISOString(),
     totalCount,
     shownCount: items.length,

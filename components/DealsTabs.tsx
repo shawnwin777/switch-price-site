@@ -57,9 +57,11 @@ export default function DealsTabs({
   freeGamesUpcoming,
   steamFree,
   steam,
+  steamNew,
   steamTotalCount,
   steamFromFallback,
   xbox,
+  xboxNew,
   xboxTotalCount,
   gamepass,
   gamepassTotalCount,
@@ -74,9 +76,14 @@ export default function DealsTabs({
   freeGamesUpcoming: DealsCarouselItem[];
   steamFree: DealsCarouselItem[];
   steam: DealsCarouselItem[];
+  /** Steam 新上市補充（30 天內上市、未特價的原價遊戲，見
+   *  lib/deals-carousel.ts steamNew；只有新上市模式才併入顯示）。 */
+  steamNew: DealsCarouselItem[];
   steamTotalCount: number;
   steamFromFallback: boolean;
   xbox: DealsCarouselItem[];
+  /** XBOX PC 新上市補充（同上，見 lib/xbox-deals.ts newItems）。 */
+  xboxNew: DealsCarouselItem[];
   xboxTotalCount: number;
   gamepass: DealsCarouselItem[];
   gamepassTotalCount: number;
@@ -168,11 +175,30 @@ export default function DealsTabs({
   //  （Display Catalog OriginalReleaseDate）；免費／EA／UBISOFT／
   //  FANATICAL 沒有上市日資料，不顯示、不硬篩（沒資料的品項一律不算
   //  新上市，留著開關會把清單篩成空的、誤導人）。
+  //  語意（2026-12-06 shawn 原則）：新上市跟特價沒關係——新上市模式
+  //  併入補充清單（steamNew／xboxNew：30 天內上市、未特價的原價遊戲），
+  //  切回「全部」時只顯示特價清單（補充清單不出現）。新上市模式依
+  //  上市日新→舊排（不是折扣大→小）。
+  /** 特價清單＋新上市補充清單合併（補充品項 key 不重複才併入；
+   *  伺服器端已去重，這裡再防一次）。 */
+  const mergeNew = (base: DealsCarouselItem[], extra: DealsCarouselItem[]) => {
+    const seen = new Set(base.map((it) => it.key));
+    return [...base, ...extra.filter((it) => !seen.has(it.key))];
+  };
+  /** 新上市模式排序：上市日新→舊，同日再按折扣大→小。 */
+  const sortByReleaseDesc = (items: DealsCarouselItem[]) =>
+    [...items].sort(
+      (a, b) =>
+        (b.releaseDate ?? "").localeCompare(a.releaseDate ?? "") ||
+        b.sortKey - a.sortKey
+    );
+  const steamAll = mergeNew(steam, steamNew ?? []);
+  const xboxAll = mergeNew(xbox, xboxNew ?? []);
   const hasNewData = (key: TabKey) =>
     key === "steam"
-      ? steam.some((it) => it.releaseDate)
+      ? steamAll.some((it) => it.releaseDate)
       : key === "xbox"
-        ? xbox.some((it) => it.releaseDate)
+        ? xboxAll.some((it) => it.releaseDate)
         : key === "gamepass"
           ? gamepass.some((it) => it.releaseDate)
           : false;
@@ -182,9 +208,19 @@ export default function DealsTabs({
   const newCount = (items: DealsCarouselItem[]) =>
     items.filter((it) => isNewRelease(it.releaseDate)).length;
   const applyNew = (items: DealsCarouselItem[]) =>
-    newOnly ? items.filter((it) => isNewRelease(it.releaseDate)) : items;
-  const steamVisible = applyNew(steamFiltered);
-  const xboxVisible = applyNew(xboxFiltered);
+    newOnly
+      ? sortByReleaseDesc(
+          items.filter((it) => isNewRelease(it.releaseDate))
+        )
+      : items;
+  // 新上市模式：分類篩選後再併補充清單、篩 30 天內、依上市日排；
+  // 全部模式：維持特價清單（補充清單不出現）。
+  const steamVisible = newOnly
+    ? applyNew(kindFiltered(steamAll, steamFilter))
+    : steamFiltered;
+  const xboxVisible = newOnly
+    ? applyNew(kindFiltered(xboxAll, xboxFilter))
+    : xboxFiltered;
   const gamepassVisible = applyNew(gamepassFiltered);
 
   /** 分頁 URL：?tab= 一定帶，?page= 只有 >1 才帶（第 1 頁保持短網址），
@@ -444,8 +480,15 @@ export default function DealsTabs({
 
   /** 「新上市」篩選列（全部／新上市，附新上市款數；跟分類同一套寫法）。
    *  只在有上市日資料的分頁顯示（由呼叫端 hasNewData 把關）。切換時回到
-   *  第 1 頁、?new=1 進 URL、可分享連結；數字是「分類篩選後」的新上市款數。 */
-  const renderNewFilter = (tab: TabKey, items: DealsCarouselItem[]) => (
+   *  第 1 頁、?new=1 進 URL、可分享連結。
+   *  saleItems＝分類篩選後的特價清單（「全部」的數字）；mergedItems＝
+   *  同分類再併新上市補充清單（「新上市」的數字，含未特價的原價遊戲）。
+   *  2026-12-06 語意修正：新上市跟特價沒關係，有沒有特價都算。 */
+  const renderNewFilter = (
+    tab: TabKey,
+    saleItems: DealsCarouselItem[],
+    mergedItems: DealsCarouselItem[]
+  ) => (
     <>
       <div className="deals-filter-row">
         <h3 className="deals-subhead">上市</h3>
@@ -460,7 +503,7 @@ export default function DealsTabs({
               window.history.replaceState(null, "", tabUrl(tab, 1, false));
             }}
           >
-            全部 ({items.length})
+            全部 ({saleItems.length})
           </button>
           <button
             type="button"
@@ -472,11 +515,13 @@ export default function DealsTabs({
               window.history.replaceState(null, "", tabUrl(tab, 1, true));
             }}
           >
-            🆕 新上市 ({newCount(items)})
+            🆕 新上市 ({newCount(mergedItems)})
           </button>
         </div>
       </div>
-      <p className="muted">新上市＝上市日在最近 30 天內（含今天）。</p>
+      <p className="muted">
+        新上市＝上市日在最近 30 天內（含今天），有沒有特價都算。
+      </p>
     </>
   );
 
@@ -626,7 +671,12 @@ export default function DealsTabs({
             steamFilterCounts,
             "STEAM 分類"
           )}
-          {hasNewData("steam") && renderNewFilter("steam", steamFiltered)}
+          {hasNewData("steam") &&
+            renderNewFilter(
+              "steam",
+              steamFiltered,
+              kindFiltered(steamAll, steamFilter)
+            )}
           {steamPage.length > 0 ? (
             <div className="deals-grid">
               {steamPage.map((item) => (
@@ -634,7 +684,7 @@ export default function DealsTabs({
               ))}
             </div>
           ) : newOnly && steam.length > 0 ? (
-            <p className="muted">最近 30 天內上市的特價目前沒有。</p>
+            <p className="muted">最近 30 天內上市的遊戲目前沒有。</p>
           ) : steamFilter !== "all" && steam.length > 0 ? (
             <p className="muted">這個分類目前沒有項目。</p>
           ) : (
@@ -673,7 +723,12 @@ export default function DealsTabs({
             xboxFilterCounts,
             "XBOX PC 分類"
           )}
-          {hasNewData("xbox") && renderNewFilter("xbox", xboxFiltered)}
+          {hasNewData("xbox") &&
+            renderNewFilter(
+              "xbox",
+              xboxFiltered,
+              kindFiltered(xboxAll, xboxFilter)
+            )}
           {xboxPage.length > 0 ? (
             <div className="deals-grid">
               {xboxPage.map((item) => (
@@ -681,7 +736,7 @@ export default function DealsTabs({
               ))}
             </div>
           ) : newOnly && xbox.length > 0 ? (
-            <p className="muted">最近 30 天內上市的特價目前沒有。</p>
+            <p className="muted">最近 30 天內上市的遊戲目前沒有。</p>
           ) : xboxFilter !== "all" && xbox.length > 0 ? (
             <p className="muted">這個分類目前沒有項目。</p>
           ) : (
@@ -720,7 +775,7 @@ export default function DealsTabs({
             "PC Game Pass 分類"
           )}
           {hasNewData("gamepass") &&
-            renderNewFilter("gamepass", gamepassFiltered)}
+            renderNewFilter("gamepass", gamepassFiltered, gamepassFiltered)}
           {gamepassPage.length > 0 ? (
             <div className="deals-grid">
               {gamepassPage.map((item) => (

@@ -114,6 +114,9 @@ import {
  *  2026-12-06 Steam 品項加 releaseDate 上市日（搜尋列 search_released
  *  解析，供「新上市」篩選用，見 lib/deals-carousel.ts），
  *  key 換成 deals-page-v22，強制重算。
+ *  2026-12-06 新上市語意修正：steamNew 欄位（Released_DESC 另外抓
+ *  30 天內上市、未特價的原價遊戲，見 lib/deals-carousel.ts），
+ *  key 換成 deals-page-v23，強制重算。
  *  三個新來源都走同一套機制：fetchDealsPage 裡一起抓、每小時自動更新，
  *  不用另外開 cron、不用手動同步、不用推 GitHub 更新資料；
  *  單一來源失敗回空陣列、不拖垮整頁，下次快取到期自動重抓。 */
@@ -132,7 +135,7 @@ export const getCachedDealsPage = unstable_cache(
     }
     return data;
   },
-  ["deals-page-v22"],
+  ["deals-page-v23"],
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["deals-page"] }
 );
 
@@ -155,7 +158,10 @@ import {
  *  見 lib/xbox-deals.ts），key 換成 xbox-pc-deals-v8。
  *  2026-12-06 品項加 releaseDate 上市日（Display Catalog
  *  MarketProperties.OriginalReleaseDate，供「新上市」篩選用），
- *  key 換成 xbox-pc-deals-v9，強制重算。 */
+ *  key 換成 xbox-pc-deals-v9，強制重算。
+ *  2026-12-06 新上市語意修正：newItems 欄位（Reco「New」清單另外抓
+ *  30 天內上市、未特價的原價遊戲，見 lib/xbox-deals.ts），
+ *  key 換成 xbox-pc-deals-v10，強制重算。 */
 export const getCachedXboxPcDeals = unstable_cache(
   async (): Promise<XboxPcDealsData> => {
     const data = await fetchXboxPcDeals();
@@ -164,7 +170,7 @@ export const getCachedXboxPcDeals = unstable_cache(
     }
     return data;
   },
-  ["xbox-pc-deals-v9"],
+  ["xbox-pc-deals-v10"],
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["xbox-pc-deals"] }
 );
 
@@ -189,7 +195,10 @@ import {
  *  見 lib/xbox-console-deals.ts），key 換成 xbox-console-deals-v7。
  *  2026-12-06 品項加 releaseDate 上市日（Display Catalog
  *  MarketProperties.OriginalReleaseDate，供「新上市」篩選用），
- *  key 換成 xbox-console-deals-v8，強制重算。 */
+ *  key 換成 xbox-console-deals-v8，強制重算。
+ *  2026-12-06 新上市語意修正：newItems 欄位（Reco「New」清單另外抓
+ *  30 天內上市、未特價的原價遊戲，見 lib/xbox-deals.ts），
+ *  key 換成 xbox-console-deals-v9，強制重算。 */
 export const getCachedXboxConsoleDeals = unstable_cache(
   async (): Promise<XboxConsoleDealsData> => {
     const data = await fetchXboxConsoleDeals();
@@ -198,7 +207,7 @@ export const getCachedXboxConsoleDeals = unstable_cache(
     }
     return data;
   },
-  ["xbox-console-deals-v8"],
+  ["xbox-console-deals-v9"],
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["xbox-console-deals"] }
 );
 

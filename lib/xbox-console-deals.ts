@@ -28,13 +28,21 @@
 // 沒有才用 Screenshot／BoxArt。連結用 apps.microsoft.com/detail/<id>（免 slug）。
 // 快取：呼叫端用 lib/cached-data.ts 的 unstable_cache 包一層（1 小時），
 // 頁面每次載入不直接打 Microsoft API。任一段失敗回空陣列、該區塊顯示空狀態。
+// 新上市補充（2026-12-06 語意修正）：共用 lib/xbox-deals.ts 的
+// fetchXboxNewReleases("console")（Reco「New」清單＋Display Catalog，
+// 2026-12-06 實測 405 款裡只有 6 款 30 天內上市，覆蓋很薄，如實記錄）。
 // ============================================================================
 
 import type { DealsCarouselItem } from "./deals-carousel";
 import { toTaipeiDateISO } from "./deals-carousel";
+import { fetchXboxNewReleases } from "./xbox-deals";
 
 export interface XboxConsoleDealsData {
   items: DealsCarouselItem[];
+  /** 新上市補充清單（2026-12-06 語意修正）：Reco「New」清單裡 30 天內
+   *  上市、但目前沒有特價的遊戲（原價顯示，badge「新上市」），已對
+   *  特價清單去重；只有「新上市」模式才併入顯示，切回「全部」時不出現。 */
+  newItems: DealsCarouselItem[];
   /** 抓取時間（ISO），除錯／快取觀察用。 */
   fetchedAt: string;
   /** 台灣商店特價總數（清單 API 的 totalCount，PC／家機共用同一份清單）。 */
@@ -255,6 +263,7 @@ export async function fetchXboxConsoleDeals(): Promise<XboxConsoleDealsData> {
   const nowMs = Date.now();
   const empty: XboxConsoleDealsData = {
     items: [],
+    newItems: [],
     fetchedAt: new Date(nowMs).toISOString(),
     totalCount: 0,
     shownCount: 0,
@@ -330,8 +339,22 @@ export async function fetchXboxConsoleDeals(): Promise<XboxConsoleDealsData> {
     console.warn("[xbox-console-deals] Display Catalog 補資料失敗：", e);
     return { ...empty, totalCount };
   }
+  // 新上市補充（Reco「New」清單另外抓，失敗不拖垮特價清單）：
+  // 對特價清單去重，特價版優先。
+  let newItems: DealsCarouselItem[] = [];
+  try {
+    const seen = new Set(items.map((it) => it.key));
+    newItems = (await fetchXboxNewReleases("console")).filter((it) => {
+      if (seen.has(it.key)) return false;
+      seen.add(it.key);
+      return true;
+    });
+  } catch (e) {
+    console.warn("[xbox-console-deals] 新上市補充抓取失敗：", e);
+  }
   return {
     items,
+    newItems,
     fetchedAt: new Date(nowMs).toISOString(),
     totalCount,
     shownCount: items.length,
