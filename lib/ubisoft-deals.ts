@@ -1,6 +1,7 @@
 import type { DealsCarouselItem } from "./deals-carousel";
 import { fetchUsdToTwd, formatTwd, usdToTwd } from "./fx";
 import { decodeEntities } from "./html-entities";
+import { fetchUbisoftDiscounts } from "./itad";
 
 /** Ubisoft 特價（/deals UBISOFT 分頁用），伺服器端抓取（不需金鑰）。
  *  來源：Ubisoft 商店特價頁 https://store.ubisoft.com/us/bargain-bin-sale
@@ -18,9 +19,11 @@ import { decodeEntities } from "./html-entities";
  *  2026-12-06 改版（特價頁不再顯示原價）：<span class="price-item">
  *  原價整個消失、商品頁內嵌 JSON 的 price.list 也是 null、OCAPI 無
  *  有效 client ID、Search-ShowProductGrid 回 410、CheapShark Uplay
- *  只有 1 款在售——官方來源已拿不到原價／折扣 %，解析器改成只取特價
- *  （badge「特價」、無折扣 %、最便宜在前）；要恢復折扣 % 需走 ITAD
- * （Ubisoft Store 有價，需把 key 放進 Vercel env，見回報）。
+ *  只有 1 款在售——官方來源已拿不到原價／折扣 %。
+ *  折扣 % 改由 ITAD 補（見 lib/itad.ts）：有 ITAD_API_KEY 時，
+ *  依標題嚴格比對＋現價交叉驗證，認到的品項 badge 恢復成 -X%、
+ *  依折扣大→小排；沒 key、對不到、ITAD 失敗時維持 badge「特價」、
+ *  最便宜在前，頁面不受影響。
  *  免費／特價分流（2026-11-26）：特價 $0 的品項是免費領取，不進
  *  UBISOFT 特價分頁，改進免費遊戲區（badge「免費」、
  *  priceLine「免費（原價 $X.XX）」、freeKinds ["pc"]）；特價 >$0
@@ -59,11 +62,17 @@ function formatUsd(amount: number): string {
  *  見 lib/fx.ts）。priceLine 台幣在前、美元在括號內
  *  （特價：NT$ 320（$9.99）；免費：免費（原價 NT$ 1,280／$39.99）——
  *  免費品項同樣無原價可寫，priceLine 只寫「免費領取」）。
- *  排序：無折扣 % 可排，sortKey 用特價取負數，沿用折扣大→小排序
- *  就變成特價低→高（最便宜在前）。 */
-function parseUbisoftDeals(html: string, rate: number): DealsCarouselItem[] {
+ *  排序：無折扣 % 可排時 sortKey 用特價取負數，沿用折扣大→小排序
+ *  就變成特價低→高（最便宜在前）；ITAD 補到折扣 % 的品項由
+ *  fetchUbisoftDeals 改 badge 為 -X%、sortKey 改成折扣 %，排前面。
+ *  回傳 saleUsdByKey（item key → 特價美元），給 ITAD 交叉驗證用。 */
+function parseUbisoftDeals(
+  html: string,
+  rate: number
+): { items: DealsCarouselItem[]; saleUsdByKey: Map<string, number> } {
   const items: DealsCarouselItem[] = [];
-  if (!html) return items;
+  const saleUsdByKey = new Map<string, number>();
+  if (!html) return { items, saleUsdByKey };
   const anchorRe =
     /<a[^>]*class="thumb-link"[^>]*href="([^"]+)"/g;
   const anchors = [...html.matchAll(anchorRe)];
@@ -115,7 +124,9 @@ function parseUbisoftDeals(html: string, rate: number): DealsCarouselItem[] {
       continue;
     }
     // 特價：原價已無從取得（見檔頭），badge「特價」、只寫特價；
-    // 排序用特價取負數＝最便宜在前。
+    // 排序用特價取負數＝最便宜在前；ITAD 補到折扣 % 的品項，
+    // fetchUbisoftDeals 會再改 badge 為 -X%、sortKey 改成折扣 %。
+    saleUsdByKey.set(`ubisoft-${path}`, sale);
     items.push({
       source: "ubisoft",
       key: `ubisoft-${path}`,
@@ -132,7 +143,7 @@ function parseUbisoftDeals(html: string, rate: number): DealsCarouselItem[] {
   }
   // 同款多版本各算一款（不同 edition 不同 key）；特價低→高。
   items.sort((a, b) => b.sortKey - a.sortKey || a.key.localeCompare(b.key));
-  return items;
+  return { items, saleUsdByKey };
 }
 
 /** 下架檢查：特價頁偶爾列出已下架商品（店面 URL 301 到 ubisoft.com
@@ -170,7 +181,11 @@ async function filterDelisted(
 
 /** 抓 Ubisoft 特價頁前 36 款（失敗回空陣列）。
  *  usdToTwdRate：USD→TWD 匯率（fetchDealsPage 傳入；沒傳就自己抓一次，
- *  見 lib/fx.ts）。 */
+ *  見 lib/fx.ts）。
+ *  抓完後用 ITAD 補折扣 %（見 lib/itad.ts）：認到的品項 badge 改
+ *  -X%、sortKey 改成折扣 %（排前面，折扣大→小）；認不到的維持
+ *  badge「特價」，sortKey 改成 -sale - 1000（排在有折扣的後面，
+ *  彼此間仍最便宜在前）。沒 ITAD key 或 ITAD 失敗時全部維持原樣。 */
 export async function fetchUbisoftDeals(
   usdToTwdRate?: number
 ): Promise<DealsCarouselItem[]> {
@@ -182,11 +197,37 @@ export async function fetchUbisoftDeals(
     });
     if (!res.ok) throw new Error(`HTTP ${res.status} ${UBISOFT_DEALS_URL}`);
     const html = await res.text();
-    const items = parseUbisoftDeals(html, rate);
+    const { items, saleUsdByKey } = parseUbisoftDeals(html, rate);
     if (items.length === 0) {
       console.warn("[ubisoft-deals] 特價頁解析出 0 款（版面可能變了）");
     }
-    return filterDelisted(items);
+    const kept = await filterDelisted(items);
+    const paid = kept.filter((it) => !it.freeKinds);
+    if (paid.length > 0) {
+      const discounts = await fetchUbisoftDiscounts(
+        paid.map((it) => ({
+          key: it.key,
+          title: it.title,
+          saleUsd: saleUsdByKey.get(it.key) ?? 0,
+        }))
+      );
+      if (discounts.size > 0) {
+        for (const it of paid) {
+          const cut = discounts.get(it.key);
+          if (cut != null) {
+            it.badge = `-${cut}%`;
+            it.sortKey = cut;
+          } else {
+            const sale = saleUsdByKey.get(it.key) ?? 0;
+            it.sortKey = -sale - 1000;
+          }
+        }
+        kept.sort(
+          (a, b) => b.sortKey - a.sortKey || a.key.localeCompare(b.key)
+        );
+      }
+    }
+    return kept;
   } catch (e) {
     console.warn("[ubisoft-deals] Ubisoft 特價抓取失敗：", e);
     return [];
