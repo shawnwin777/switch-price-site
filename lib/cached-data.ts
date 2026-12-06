@@ -117,6 +117,10 @@ import {
  *  2026-12-06 新上市語意修正：steamNew 欄位（Released_DESC 另外抓
  *  30 天內上市、未特價的原價遊戲，見 lib/deals-carousel.ts），
  *  key 換成 deals-page-v23，強制重算。
+ *  2026-12-06 新上市抓取改接續跑（特價搜尋跑完才抓新上市，批間隔
+ *  500ms＋單頁失敗重試一次）：並行跑時 Vercel 出口 IP 被 Steam 限流，
+ *  線上特價清單只剩 1280 款、新上市只覆蓋 6 天，key 換成
+ *  deals-page-v24，強制重算。
  *  三個新來源都走同一套機制：fetchDealsPage 裡一起抓、每小時自動更新，
  *  不用另外開 cron、不用手動同步、不用推 GitHub 更新資料；
  *  單一來源失敗回空陣列、不拖垮整頁，下次快取到期自動重抓。 */
@@ -135,7 +139,7 @@ export const getCachedDealsPage = unstable_cache(
     }
     return data;
   },
-  ["deals-page-v23"],
+  ["deals-page-v24"],
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["deals-page"] }
 );
 

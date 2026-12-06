@@ -549,6 +549,33 @@ const NEW_RELEASE_MAX_PAGES = 40;
 async function fetchSteamNewReleases(): Promise<DealsCarouselItem[]> {
   const cutoff = newReleaseCutoffISO();
   const items: DealsCarouselItem[] = [];
+  // 抓一頁（失敗重試一次，間隔 800ms）：Vercel 出口 IP 偶爾被 Steam
+  // 限流，單頁失敗不該直接放棄整批——重試一次仍失敗才放棄該頁。
+  const fetchPage = async (
+    start: number,
+    category1: number
+  ): Promise<{ items: DealsCarouselItem[]; totalCount: number }> => {
+    try {
+      return await fetchSteamSearchPage(
+        start,
+        100,
+        "Released_DESC",
+        category1,
+        true,
+        false
+      );
+    } catch (e) {
+      await new Promise((r) => setTimeout(r, 800));
+      return await fetchSteamSearchPage(
+        start,
+        100,
+        "Released_DESC",
+        category1,
+        true,
+        false
+      );
+    }
+  };
   for (const { category1, kind } of [
     { category1: 998, kind: "game" as const },
     { category1: 21, kind: "dlc" as const },
@@ -561,9 +588,7 @@ async function fetchSteamNewReleases(): Promise<DealsCarouselItem[]> {
     ) {
       const starts = Array.from({ length: 10 }, (_, i) => start + i * 100);
       const settled = await Promise.allSettled(
-        starts.map((s) =>
-          fetchSteamSearchPage(s, 100, "Released_DESC", category1, true, false)
-        )
+        starts.map((s) => fetchPage(s, category1))
       );
       // 停表看「最後一頁」（最舊的那頁）的最舊上市日：頁面依上市日倒序，
       // 最後一頁最舊的上市日一旦超出 30 天、後面只會更舊。不能用整批
@@ -596,6 +621,12 @@ async function fetchSteamNewReleases(): Promise<DealsCarouselItem[]> {
       // （避免空轉）。
       if (lastPageMinDate && lastPageMinDate < cutoff) break;
       if (!anyOk) break;
+      // 批間隔 500ms：跟特價搜尋同一套限流紀律（見 fetchSteamSearchTop
+      // 註解，Vercel 出口 IP 並行打 Steam 會被限流），新上市抓取又
+      // 是接在特價搜尋後面跑，間隔放寬一點。
+      if (batch < NEW_RELEASE_MAX_PAGES / 10 - 1) {
+        await new Promise((r) => setTimeout(r, 500));
+      }
     }
   }
   return items;
@@ -820,11 +851,9 @@ export async function fetchDealsPage(): Promise<DealsPageData> {
   // er-api 即時、失敗退靜態快照，見 lib/fx.ts），三家共用同一匯率、
   // 不用各抓一次。整頁每小時快取，匯率每小時也只抓一次。
   const usdToTwdRate = await fetchUsdToTwd();
-  const [steamSearch, steamNewRes, epicRes, freeRes, eaRes, ubiRes, fanRes] =
+  const [steamSearch, epicRes, freeRes, eaRes, ubiRes, fanRes] =
     await Promise.allSettled([
       fetchSteamSearchTop(),
-      // 新上市補充（Released_DESC 另外抓，失敗不拖垮特價清單）。
-      fetchSteamNewReleases(),
       fetchJson(EPIC_URL),
       fetchFreeGames(),
       fetchEaDeals(usdToTwdRate),
@@ -842,24 +871,28 @@ export async function fetchDealsPage(): Promise<DealsPageData> {
   } else {
     console.warn("[deals-carousel] Steam 搜尋失敗：", steamSearch.reason);
   }
-  // 新上市補充清單：對特價清單（steam＋steamFree）去重，特價版優先
-  // （同一款已在特價清單裡的，留特價版、不要重複出現）；失敗回空陣列，
-  // 新上市模式退回只篩特價清單（舊行為）。
+  // 新上市補充清單：特價搜尋跑完才抓（不要跟特價搜尋並行——2026-12-06
+  // 線上驗證：並行時兩邊各 10 個並行＝20 個並行打 Steam，Vercel 出口
+  // IP 被限流，特價清單只剩 1280 款、新上市只覆蓋 6 天；改成接續跑、
+  // 每批 10 個並行＋批間隔 500ms＋失敗重試一次，恢復完整覆蓋）。
+  // 對特價清單（steam＋steamFree）去重，特價版優先（同一款已在特價
+  // 清單裡的，留特價版、不要重複出現）；失敗回空陣列，新上市模式
+  // 退回只篩特價清單（舊行為）。
   const steamNew: DealsCarouselItem[] = [];
-  if (steamNewRes.status === "fulfilled") {
+  try {
     const seen = new Set([
       ...steamItems.map((it) => it.key),
       ...steamFree.map((it) => it.key),
     ]);
-    for (const it of steamNewRes.value) {
+    for (const it of await fetchSteamNewReleases()) {
       if (seen.has(it.key)) continue;
       seen.add(it.key);
       steamNew.push(it);
     }
-  } else {
+  } catch (e) {
     console.warn(
       "[deals-carousel] Steam 新上市補充抓取失敗：",
-      steamNewRes.reason
+      e
     );
   }
   if (steamItems.length === 0 && steamFree.length === 0) {
