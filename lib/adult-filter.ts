@@ -84,6 +84,24 @@
 // publisher Nerd Games，封面是海灘上打赤膊的肌肉男——男性版
 // Puzzle Girls 式性感拼圖，按濕身型男／爆肌獸人先例：男版同工廠
 // 照片拼圖也擋）。
+// 2026-12-06 新上市漏網調查（shawn 截圖回報，皆 2026/12/03 上市）：
+// Dark Fantasy Girls（17Studio）——擋，新增 `fantasy girls`（全 DB 2 列皆擦邊，
+// 0 誤判）；描述明寫 jigsaw puzzles reveal fantasy heroines，封面床上半裸
+// 天使／惡魔，ESRB T 也擋不住擦邊（分級不可靠，見下）。アイテムきせかえ！
+// ハッピーストーリー（TT，¥378）——不擋：2 択ファッションクイズ，40 關，
+// IARC 3+，兒童向換裝問答；おきがえ裸詞照舊不加。生まれ変わっても、まだ私に
+// デートしろって言うの？（Kunyu Studio）——不擋：真人戀愛 FMV，IARC 12+（性的
+// ほのめかし），同完蛋！我被美女包圍了／阿西美女室友的純戀愛 FMV 校準，2026-12-04
+// 已驗過一次，本次重查結論不變。DONGDA Gangster（NiuGamer／ERGOU，2026/11/26
+// 上市）——不擋：改編自孔二狗 4000 萬冊小說《東北往事》的真人黑幫 FMV 劇情片，
+// ESRB M 是暴力／黑幫題材（同 GTA／惡靈古堡校準，暴力不受成人過濾影響），無色情內容。
+// 分級欄位評估（2026-12-06）：DB 沒有 CERO／ESRB／PEGI 欄位（games 表 34 欄已確認，
+// publisher 亦全為 NULL）；商店頁雖有分級（任天堂日版 IARC、美版 ESRB），但 ingestion
+// 沒存、且分級擋不住擦邊（Dark Fantasy Girls 是 ESRB T），shawn 2026-12-04 已接受
+// 分級不可靠，維持 title-only，不另開分級過濾。
+// Dark Fantasy: Jigsaw Puzzle 一家（NAISU，2021，3 列）——不擋：描述是 gloomy
+// portraits，PEGI 12（Sexual Innuendo），無證據顯示是性感拼圖；`fantasy girls`
+// 也不會命中它們，留給 shawn 決定。
 // 2026-12-04 16:59 後驗證、不加的（near-low 批，封面皆已看過）：
 // Replica: Survivors（レプリカ：サバイバー，1 列）——封面 6 名白髮
 // 動漫女孩、其中一名低胸大胸，但遊戲本身是倖存者類動作遊戲（拿刀
@@ -161,9 +179,11 @@
  *  - `\bsex\w*` 取代舊的 `\bsex\b|\bsexy\b`：含 sex 的標題共 37 款
  *    全是 sex 字首（0 款 Essex／Middlesex／unisex 誤判），31 款 sexy
  *    ＋6 款 Fantasy Tavern Sextet；舊寫法漏 Sextet。
+ *  - `fantasy girls`（2026-12-06）：全 DB 2 列——Hentai Fantasy Girls（已被 hentai 擋）＋Dark Fantasy Girls（2026-12-03 上市，17Studio 性感拼圖：描述明寫 jigsaw puzzles reveal fantasy heroines，封面是床上半裸天使／惡魔），0 誤判。裸詞 girls 本身仍不加。
  *  - `real girls?`：含 real girl 共 10 列，全是 Real Girls 系列。
  *  - `love chat`：2 列，Anime Love Chat Girls。`yummy girls?`：
  *    8 列 5 款（Honey Bloom、Mint Whisper、Peach Mirage…）。
+ *  - `fantasy girls`：全 DB 2 列皆擦邊（見上），只擋這詞，不擋裸詞 girls。
  *  - X Girls 系列層級：sugoi girls 36、yabai girls 17、kawaii girls
  *    19、pretty girls 26、anime girls 67——全部擦邊，0 誤判。
  *  - 工廠量產戀愛批（排名 1225–1300，-60%、NT$286–369）：每系列
@@ -197,7 +217,7 @@
  *    気になるあの子／気になるあの人：各 1 列，日文原名＋中文譯名皆覆蓋。
  */
 export const PORN_TITLE_RE =
-  /(?:hentai|eroge|\bero\b|\bsex\w*|porn|\br18\b|r-18|18禁|ecchi|\boppai\b|\bntr\b|futanari|ahegao|\berotic\b|\blewd\b|\bnude\b|nudity|\bstrip\b|エロ|色情|成人|情色|裸體|全裸|脫衣|巨乳|爆乳|調教|凌辱|痴漢|淫|援交|媚藥|性愛|做愛|露骨|hidden pleasure|photo girls|puzzle girls|puzzle boys|puzzle x|fashion girls|bad girls|good girls|triple trouble|bikini match|bikini beach|hidden girls|beach girls|panty|dirty little puzzle|call of beauty|real girls?|anime codex|match girls|temptation|seduction|seductive|harem|yandere|love island|cheerleader|anime girls|naughty neko|naughty school|naughty housewives|forbidden desire|fantasy desire|dark passion|passion puzzle|passion fruits|love chat|yummy girls?|sugoi girls|yabai girls|kawaii girls|pretty girls|りっく☆じあ[～〜]す|ホッピングガールこはね|hospital romance|maid-sama|youtuber boys|youtuber girls|女神たちの恋物語|princess date diaries|garden of the greek god|how to steal your best friend's girlfriend|sky love|dino evolution|aphrodite evolve|kaiju girls|kaiju boys|incubus hearts|succubus hearts|pixel hunters|anime feet|vampire girls|vampire boys|cats vs internet|villain boys|villain girls|mom crush|sugar daddy crush|my pet seduced me|the arcana|rainbow romance|pool party girls|pool party boys|furry pride paradise|furry girls paradise|bug error 404|spa massage girls|spa massage boys|dangerous superheroes after dark|gods of olympus|goddesses of olympus|geisha's heart|farm love legend|anime school love|soft coven|four bloods academy|horror love|anime boys|神々の恋物語|カボチャ|フォトパズル|ボクがメイド|だらだら彼女|モン娘|コスプレ美女|ぶん殴れ|気になるあの子|気になるあの人|照片拼圖|寫真拼圖|約會拼圖|waifu|幻角ガールズ|メディカルガールズ|スーチーパイ|モンタージュパズル|蒙太奇拼圖|メロメロ|おきがえパズル|セクシー美女|性感美女|水着美女|泳裝美女|美女ol|美女穿搭檢查|美女コーデチェック|アジア美女パズル|亞洲美女拼圖|美女のアクアパークパズル|美女水上樂園拼圖|ドキドキの瞬間|灼夏のプールサイド|けもみみ間違い探し|獸耳娘|きゅんかわメイドパズル|魅惑の生活パズル|ごほうび間違い探し|魔物娘的 ?魅惑|慵懶女友|魅惑生活|紳士拼圖|心動超萌女僕拼圖|cosplay女友|角色扮演美女|濕身型男|爆肌獸人|アオハル！ヒロイン|ドs上司|心動寫真|寫真記憶|美少女スナップ|beauties unveiled|ドキドキショット|夢幻美女|癒し系美女|湯けむり美女|溫泉美女|リゾート美女|黒髪美女|黑髮美女|和美女一起|美女と一緒にフィットネス|キレイなお姉さん|snapshot girls|となりに彼女のいる幸せ|beach volleyball girls|beach volleyball boys|ビーチバレーガールズ|アイドル麻雀|shirogane maid club|どきどきメイド部|年上お姉さんの恋愛トレーニング|elder sister's love training|ビーチガールズ|ラブリー間違い探し|mommy's warm hot spring|ぽかぽかママ恋温泉|poolside girls kiss|poolside boys kiss|プールサイド美少女キス|プールサイド美少年キス|demons and mistresses|美少女脳トレ|青澀時光！女主角找不同|メイドさんのいる暮らし|眼鏡娘|お姉さんが食べたい|イケない彼女|イキすぎ|人妻jk|お姉さんを独り占め|beach boys|ビーチボーイズ|ビーチ・ボーイズ|girlfriend's betrayal|背信カノジョ|blackberry honey|制服男子パズル|制服型男拼圖|お色気|ドキドキサプライズ|誘惑：ある僧|オフィスの誘惑|アニメ ガールズ|熱帶之眼|メイドガールズ|美人ol|妄想デートコーデパズル|男生的我變成女僕|ニンジャガールズ|saeko: giantess dating sim|phuket paradise|まもっこ|スーパーリアル麻雀)/i;
+  /(?:hentai|eroge|\bero\b|\bsex\w*|porn|\br18\b|r-18|18禁|ecchi|\boppai\b|\bntr\b|futanari|ahegao|\berotic\b|\blewd\b|\bnude\b|nudity|\bstrip\b|エロ|色情|成人|情色|裸體|全裸|脫衣|巨乳|爆乳|調教|凌辱|痴漢|淫|援交|媚藥|性愛|做愛|露骨|hidden pleasure|photo girls|puzzle girls|puzzle boys|puzzle x|fashion girls|bad girls|good girls|triple trouble|bikini match|bikini beach|hidden girls|beach girls|panty|dirty little puzzle|call of beauty|real girls?|anime codex|match girls|temptation|seduction|seductive|harem|yandere|love island|cheerleader|anime girls|naughty neko|naughty school|naughty housewives|forbidden desire|fantasy desire|fantasy girls|dark passion|passion puzzle|passion fruits|love chat|yummy girls?|sugoi girls|yabai girls|kawaii girls|pretty girls|りっく☆じあ[～〜]す|ホッピングガールこはね|hospital romance|maid-sama|youtuber boys|youtuber girls|女神たちの恋物語|princess date diaries|garden of the greek god|how to steal your best friend's girlfriend|sky love|dino evolution|aphrodite evolve|kaiju girls|kaiju boys|incubus hearts|succubus hearts|pixel hunters|anime feet|vampire girls|vampire boys|cats vs internet|villain boys|villain girls|mom crush|sugar daddy crush|my pet seduced me|the arcana|rainbow romance|pool party girls|pool party boys|furry pride paradise|furry girls paradise|bug error 404|spa massage girls|spa massage boys|dangerous superheroes after dark|gods of olympus|goddesses of olympus|geisha's heart|farm love legend|anime school love|soft coven|four bloods academy|horror love|anime boys|神々の恋物語|カボチャ|フォトパズル|ボクがメイド|だらだら彼女|モン娘|コスプレ美女|ぶん殴れ|気になるあの子|気になるあの人|照片拼圖|寫真拼圖|約會拼圖|waifu|幻角ガールズ|メディカルガールズ|スーチーパイ|モンタージュパズル|蒙太奇拼圖|メロメロ|おきがえパズル|セクシー美女|性感美女|水着美女|泳裝美女|美女ol|美女穿搭檢查|美女コーデチェック|アジア美女パズル|亞洲美女拼圖|美女のアクアパークパズル|美女水上樂園拼圖|ドキドキの瞬間|灼夏のプールサイド|けもみみ間違い探し|獸耳娘|きゅんかわメイドパズル|魅惑の生活パズル|ごほうび間違い探し|魔物娘的 ?魅惑|慵懶女友|魅惑生活|紳士拼圖|心動超萌女僕拼圖|cosplay女友|角色扮演美女|濕身型男|爆肌獸人|アオハル！ヒロイン|ドs上司|心動寫真|寫真記憶|美少女スナップ|beauties unveiled|ドキドキショット|夢幻美女|癒し系美女|湯けむり美女|溫泉美女|リゾート美女|黒髪美女|黑髮美女|和美女一起|美女と一緒にフィットネス|キレイなお姉さん|snapshot girls|となりに彼女のいる幸せ|beach volleyball girls|beach volleyball boys|ビーチバレーガールズ|アイドル麻雀|shirogane maid club|どきどきメイド部|年上お姉さんの恋愛トレーニング|elder sister's love training|ビーチガールズ|ラブリー間違い探し|mommy's warm hot spring|ぽかぽかママ恋温泉|poolside girls kiss|poolside boys kiss|プールサイド美少女キス|プールサイド美少年キス|demons and mistresses|美少女脳トレ|青澀時光！女主角找不同|メイドさんのいる暮らし|眼鏡娘|お姉さんが食べたい|イケない彼女|イキすぎ|人妻jk|お姉さんを独り占め|beach boys|ビーチボーイズ|ビーチ・ボーイズ|girlfriend's betrayal|背信カノジョ|blackberry honey|制服男子パズル|制服型男拼圖|お色気|ドキドキサプライズ|誘惑：ある僧|オフィスの誘惑|アニメ ガールズ|熱帶之眼|メイドガールズ|美人ol|妄想デートコーデパズル|男生的我變成女僕|ニンジャガールズ|saeko: giantess dating sim|phuket paradise|まもっこ|スーパーリアル麻雀)/i;
 
 /** 同一份關鍵字，供 PostgREST `imatch`（Postgres ARE，`~*` 不分大小寫、
  *  不需包 `.*`，不需加 `i` 旗標）。直接用 PORN_TITLE_RE.source，
