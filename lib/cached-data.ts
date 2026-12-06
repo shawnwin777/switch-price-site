@@ -55,6 +55,7 @@ export const CACHE_REVALIDATE_SECONDS = 3600;
 
 import {
   fetchDealsPage,
+  fetchSteamNewReleases,
   type DealsPageData,
 } from "./deals-carousel";
 
@@ -121,6 +122,10 @@ import {
  *  500ms＋單頁失敗重試一次）：並行跑時 Vercel 出口 IP 被 Steam 限流，
  *  線上特價清單只剩 1280 款、新上市只覆蓋 6 天，key 換成
  *  deals-page-v24，強制重算。
+ *  2026-12-06 新上市改獨立 6 小時快取 getCachedSteamNew（見下方）：
+ *  接續跑仍不夠，特價清單恢復 1500 款、新上市直接 0 款——兩邊加起來
+ *  ~130 頁還是超過 Vercel 出口 IP 的額度；新上市不再進這支快取，
+ *  key 換成 deals-page-v25，強制重算（清掉 v24 的壞快取）。
  *  三個新來源都走同一套機制：fetchDealsPage 裡一起抓、每小時自動更新，
  *  不用另外開 cron、不用手動同步、不用推 GitHub 更新資料；
  *  單一來源失敗回空陣列、不拖垮整頁，下次快取到期自動重抓。 */
@@ -139,8 +144,34 @@ export const getCachedDealsPage = unstable_cache(
     }
     return data;
   },
-  ["deals-page-v24"],
+  ["deals-page-v25"],
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["deals-page"] }
+);
+
+/** Steam 新上市補充清單（/deals STEAM 分頁的「新上市」模式用，見
+ *  lib/deals-carousel.ts fetchSteamNewReleases）：30 天內上市、未特價
+ *  的原價遊戲（約 4800 款，約 3300 款原價），由頁面層另外取、對特價
+ *  清單去重後餵給 DealsTabs。
+ *  獨立快取、6 小時（不是跟特價清單同一支 1 小時快取）：2026-12-06
+ *  線上驗證，放同一支快取、每小時重抓一次的話，特價搜尋＋新上市抓取
+ *  兩邊加起來 ~130 頁打 Steam，Vercel 出口 IP 被限流——並行跑時特價
+ *  清單只剩 1280 款、新上市只覆蓋 6 天；接續跑時特價清單恢復 1500 款、
+ *  新上市直接 0 款。獨立 6 小時快取把新上市抓取的頻率降到每 6 小時
+ *  一次，不跟每小時的特價刷新搶額度；抓取本身也放慢（每批 5 個並行、
+ *  批間隔 1 秒、單頁失敗重試一次）。新上市是 30 天滾動視窗，6 小時
+ *  的陳舊度可以接受（只是最近 6 小時才上市的遊戲可能還沒進來）。
+ *  全部失敗（回傳 0 款）時拋錯、不快取空結果，頁面層 fallback 回
+ *  空陣列、新上市模式退回只篩特價清單。 */
+export const getCachedSteamNew = unstable_cache(
+  async (): Promise<DealsCarouselItem[]> => {
+    const data = await fetchSteamNewReleases();
+    if (data.length === 0) {
+      throw new Error("Steam 新上市補充抓取失敗（回傳 0 款，不快取空結果）");
+    }
+    return data;
+  },
+  ["steam-new-v1"],
+  { revalidate: 6 * 3600, tags: ["steam-new"] }
 );
 
 import {

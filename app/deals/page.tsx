@@ -2,9 +2,10 @@ import { getAdultState } from "@/lib/adult-auth";
 import {
   getCachedDealsPage,
   getCachedGamePassNew,
+  getCachedSteamNew,
   getCachedXboxPcDeals,
 } from "@/lib/cached-data";
-import type { DealsPageData } from "@/lib/deals-carousel";
+import type { DealsCarouselItem, DealsPageData } from "@/lib/deals-carousel";
 import { formatTaipei } from "@/lib/format";
 import type { GamePassNewData } from "@/lib/gamepass";
 import type { XboxPcDealsData } from "@/lib/xbox-deals";
@@ -52,7 +53,6 @@ export const metadata = {
 const EMPTY_DEALS: DealsPageData = {
   items: [],
   steam: [],
-  steamNew: [],
   steamFree: [],
   epicCurrent: [],
   epicUpcoming: [],
@@ -119,11 +119,14 @@ export default async function DealsPage({
   const initialNew = searchParams.new === "1";
   // 單一來源抓失敗時（getter 拋錯、空結果不進快取）只讓該分頁顯示空狀態，
   // 不拖垮整頁；下次請求會重抓（2026-11-23 Xbox 三分頁 18:14 中毒的教訓）。
-  const [deals, xbox, gamepassPc, { showAdult, isLoggedIn }] =
+  const [deals, xbox, gamepassPc, steamNewRaw, { showAdult, isLoggedIn }] =
     await Promise.all([
       getCachedDealsPage().catch(() => EMPTY_DEALS),
       getCachedXboxPcDeals().catch(() => EMPTY_XBOX_PC),
       getCachedGamePassNew("pc").catch(() => EMPTY_GAMEPASS),
+      // Steam 新上市補充（獨立 6 小時快取，見 lib/cached-data.ts
+      // getCachedSteamNew）：抓失敗回空陣列，新上市模式退回只篩特價清單。
+      getCachedSteamNew().catch(() => [] as DealsCarouselItem[]),
       getAdultState(),
     ]);
   // 成人 opt-in（2026-12-04，登入才能看）：必須同時已登入＋已勾選
@@ -137,8 +140,16 @@ export default async function DealsPage({
   const freeGamesUpcoming = filterPornItems(deals.freeGamesUpcoming, hideAdult);
   const steamFree = filterPornItems(deals.steamFree, hideAdult);
   const steam = filterPornItems(deals.steam, hideAdult);
-  // 新上市補充清單（30 天內上市、未特價的原價遊戲）同樣過成人過濾。
-  const steamNew = filterPornItems(deals.steamNew, hideAdult);
+  // 新上市補充清單（30 天內上市、未特價的原價遊戲）同樣過成人過濾，
+  // 再對特價清單（steam＋steamFree）去重，特價版優先。
+  const steamNew = filterPornItems(steamNewRaw, hideAdult).filter((it) => {
+    if (
+      steam.some((s) => s.key === it.key) ||
+      steamFree.some((s) => s.key === it.key)
+    )
+      return false;
+    return true;
+  });
   const xboxNew = filterPornItems(xbox.newItems, hideAdult);
   const ea = filterPornItems(deals.ea, hideAdult);
   const ubisoft = filterPornItems(deals.ubisoft, hideAdult);

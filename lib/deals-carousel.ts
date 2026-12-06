@@ -129,11 +129,6 @@ export interface DealsPageData {
   items: DealsCarouselItem[];
   /** Steam 特價完整清單（不截斷；不含 100% 限時免費，那些在 steamFree）。 */
   steam: DealsCarouselItem[];
-  /** Steam 新上市補充清單（2026-12-06 語意修正，見下方）：
-   *  30 天內上市、但目前沒有特價的遊戲（原價顯示，badge「新上市」），
-   *  由 Released_DESC 搜尋另外抓、已對 steam／steamFree 去重；
-   *  只有「新上市」模式才併入顯示，切回「全部」時不出現。 */
-  steamNew: DealsCarouselItem[];
   /** Steam 限時免費領取（折扣 100% 的付費遊戲，可永久保留）。 */
   steamFree: DealsCarouselItem[];
   /** Epic 本週免費遊戲。 */
@@ -543,13 +538,19 @@ async function fetchSteamSearchPage(
  *  之後對特價清單去重、特價版優先）。頁面依上市日倒序，所以最後一頁
  *  最舊的上市日一旦超出 30 天、後面只會更舊，立刻停表；每類最多
  *  40 頁（4000 列）封頂。2026-12-06 實測密度：本體約 100 列／天，
- *  30 天約 3000 列。 */
+ *  30 天約 3000 列；本體約 3600＋DLC 約 1200，共約 4800 款（其中
+ *  約 3300 款是未特價的原價遊戲）。
+ *  限流紀律（2026-12-06 線上驗證，Vercel 出口 IP 打 Steam 會被限流）：
+ *  每批只 5 個並行、批間隔 1 秒、單頁失敗重試一次（間隔 1.5 秒）；
+ *  全部失敗（回傳 0 款）時拋錯、不要快取空結果——Steam 每天都有新遊戲，
+ *  0 款只會是抓失敗。由 lib/cached-data.ts 的 getCachedSteamNew
+ *  獨立快取（6 小時），不跟每小時的特價刷新搶額度。 */
 const NEW_RELEASE_MAX_PAGES = 40;
 
-async function fetchSteamNewReleases(): Promise<DealsCarouselItem[]> {
+export async function fetchSteamNewReleases(): Promise<DealsCarouselItem[]> {
   const cutoff = newReleaseCutoffISO();
   const items: DealsCarouselItem[] = [];
-  // 抓一頁（失敗重試一次，間隔 800ms）：Vercel 出口 IP 偶爾被 Steam
+  // 抓一頁（失敗重試一次，間隔 1.5 秒）：Vercel 出口 IP 偶爾被 Steam
   // 限流，單頁失敗不該直接放棄整批——重試一次仍失敗才放棄該頁。
   const fetchPage = async (
     start: number,
@@ -565,7 +566,7 @@ async function fetchSteamNewReleases(): Promise<DealsCarouselItem[]> {
         false
       );
     } catch (e) {
-      await new Promise((r) => setTimeout(r, 800));
+      await new Promise((r) => setTimeout(r, 1500));
       return await fetchSteamSearchPage(
         start,
         100,
@@ -583,10 +584,10 @@ async function fetchSteamNewReleases(): Promise<DealsCarouselItem[]> {
     let start = 0;
     for (
       let batch = 0;
-      batch < NEW_RELEASE_MAX_PAGES / 10;
+      batch < NEW_RELEASE_MAX_PAGES / 5;
       batch++
     ) {
-      const starts = Array.from({ length: 10 }, (_, i) => start + i * 100);
+      const starts = Array.from({ length: 5 }, (_, i) => start + i * 100);
       const settled = await Promise.allSettled(
         starts.map((s) => fetchPage(s, category1))
       );
@@ -615,19 +616,24 @@ async function fetchSteamNewReleases(): Promise<DealsCarouselItem[]> {
         }
         lastPageMinDate = pageMin ?? lastPageMinDate;
       }
-      start += 1000;
+      start += 500;
       // 停表：最後一頁最舊的上市日已在 30 天截止日之前（未來上市日不會
       // 出現在已上市搜尋裡，所以只認「比截止日舊」）；整批失敗也停
       // （避免空轉）。
       if (lastPageMinDate && lastPageMinDate < cutoff) break;
       if (!anyOk) break;
-      // 批間隔 500ms：跟特價搜尋同一套限流紀律（見 fetchSteamSearchTop
-      // 註解，Vercel 出口 IP 並行打 Steam 會被限流），新上市抓取又
-      // 是接在特價搜尋後面跑，間隔放寬一點。
-      if (batch < NEW_RELEASE_MAX_PAGES / 10 - 1) {
-        await new Promise((r) => setTimeout(r, 500));
+      // 批間隔 1 秒：跟特價搜尋同一套限流紀律（見 fetchSteamSearchTop
+      // 註解，Vercel 出口 IP 並行打 Steam 會被限流），新上市抓取的
+      // 頁數多、又跟特價刷新分開跑，間隔放寬一點。
+      if (batch < NEW_RELEASE_MAX_PAGES / 5 - 1) {
+        await new Promise((r) => setTimeout(r, 1000));
       }
     }
+  }
+  // 全部失敗回傳 0 款時拋錯、不快取空結果（跟 getCachedDealsPage 的
+  // 空 Steam 守衛同一套邏輯）；下次請求重抓才會恢復。
+  if (items.length === 0) {
+    throw new Error("Steam 新上市補充抓取全部失敗（回傳 0 款，不快取空結果）");
   }
   return items;
 }
@@ -871,30 +877,15 @@ export async function fetchDealsPage(): Promise<DealsPageData> {
   } else {
     console.warn("[deals-carousel] Steam 搜尋失敗：", steamSearch.reason);
   }
-  // 新上市補充清單：特價搜尋跑完才抓（不要跟特價搜尋並行——2026-12-06
-  // 線上驗證：並行時兩邊各 10 個並行＝20 個並行打 Steam，Vercel 出口
-  // IP 被限流，特價清單只剩 1280 款、新上市只覆蓋 6 天；改成接續跑、
-  // 每批 10 個並行＋批間隔 500ms＋失敗重試一次，恢復完整覆蓋）。
-  // 對特價清單（steam＋steamFree）去重，特價版優先（同一款已在特價
-  // 清單裡的，留特價版、不要重複出現）；失敗回空陣列，新上市模式
-  // 退回只篩特價清單（舊行為）。
-  const steamNew: DealsCarouselItem[] = [];
-  try {
-    const seen = new Set([
-      ...steamItems.map((it) => it.key),
-      ...steamFree.map((it) => it.key),
-    ]);
-    for (const it of await fetchSteamNewReleases()) {
-      if (seen.has(it.key)) continue;
-      seen.add(it.key);
-      steamNew.push(it);
-    }
-  } catch (e) {
-    console.warn(
-      "[deals-carousel] Steam 新上市補充抓取失敗：",
-      e
-    );
-  }
+  // 新上市補充清單（steamNew）不在這裡抓：它走獨立快取
+  // getCachedSteamNew（lib/cached-data.ts，6 小時），由頁面層另外取、
+  // 對特價清單去重後餵給 DealsTabs。原因（2026-12-06 線上驗證）：
+  // 跟特價搜尋放同一支快取、每小時重抓一次的話，兩邊加起來 ~130 頁
+  // 打 Steam，Vercel 出口 IP 被限流——並行跑時特價清單只剩 1280 款、
+  // 新上市只覆蓋 6 天；接續跑時特價清單恢復 1500 款、新上市直接 0 款。
+  // 獨立 6 小時快取把新上市抓取的頻率降到每 6 小時一次，不跟每小時
+  // 的特價刷新搶額度；抓取本身也放慢（每批 5 個並行、批間隔 1 秒、
+  // 單頁失敗重試一次，見 fetchSteamNewReleases）。
   if (steamItems.length === 0 && steamFree.length === 0) {
     try {
       const fallback = parseSteam(await fetchJson(STEAM_URL));
@@ -973,7 +964,6 @@ export async function fetchDealsPage(): Promise<DealsPageData> {
   return {
     items,
     steam: steamItems,
-    steamNew,
     steamFree,
     epicCurrent,
     epicUpcoming,
