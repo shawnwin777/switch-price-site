@@ -136,6 +136,10 @@ import {
  *  接續跑仍不夠，特價清單恢復 1500 款、新上市直接 0 款——兩邊加起來
  *  ~130 頁還是超過 Vercel 出口 IP 的額度；新上市不再進這支快取，
  *  key 換成 deals-page-v25，強制重算（清掉 v24 的壞快取）。
+ *  2026-12-06 Epic／GOG 特價分頁上線（見 lib/epic-deals.ts、
+ *  lib/gog-deals.ts：Epic 走 GraphQL 直連、GOG 走 CheapShark），
+ *  DealsPageData 加 epicDeals／gog 欄位，key 換成 deals-page-v26，
+ *  強制重算（舊快取沒有這兩個欄位）。
  *  三個新來源都走同一套機制：fetchDealsPage 裡一起抓、每小時自動更新，
  *  不用另外開 cron、不用手動同步、不用推 GitHub 更新資料；
  *  單一來源失敗回空陣列、不拖垮整頁，下次快取到期自動重抓。 */
@@ -154,7 +158,7 @@ export const getCachedDealsPage = unstable_cache(
     }
     return data;
   },
-  ["deals-page-v25"],
+  ["deals-page-v26"],
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["deals-page"] }
 );
 

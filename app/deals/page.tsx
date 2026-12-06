@@ -44,6 +44,9 @@ export const metadata = {
  *  美元計價；EA 特價頁全清單、Ubisoft 特價頁前 36 款、Fanatical
  *  官方 MCP 特價前 100 款（見 lib/ea-deals.ts、lib/ubisoft-deals.ts、
  *  lib/fanatical-deals.ts；每小時自動更新）。
+ *  EPIC／GOG 分頁（2026-12-06 新增）：Epic 走 GraphQL 直連（台灣商店、
+ *  台幣計價，見 lib/epic-deals.ts）、GOG 走 CheapShark（美元計價→台幣
+ *  換算，見 lib/gog-deals.ts）；兩邊取折扣大→小前 300 款、每小時更新。
  *  家機不在這頁：2026-11-23 12:17 shawn 改方向，Xbox 家機改去獨立頁
  *  /console（PS 家機也在那頁等上線），本頁維持 PC 頁。
  *  資料伺服器端抓取、每小時快取（lib/cached-data.ts）。
@@ -61,6 +64,8 @@ const EMPTY_DEALS: DealsPageData = {
   ea: [],
   ubisoft: [],
   fanatical: [],
+  epicDeals: [],
+  gog: [],
   fetchedAt: "",
   steamCount: 0,
   steamFreeCount: 0,
@@ -71,6 +76,8 @@ const EMPTY_DEALS: DealsPageData = {
   eaCount: 0,
   ubisoftCount: 0,
   fanaticalCount: 0,
+  epicCount: 0,
+  gogCount: 0,
 };
 const EMPTY_XBOX_PC: XboxPcDealsData = {
   items: [],
@@ -102,14 +109,18 @@ export default async function DealsPage({
     | "gamepass"
     | "ea"
     | "ubisoft"
-    | "fanatical" =
+    | "fanatical"
+    | "epic"
+    | "gog" =
     rawTab === "free" ||
     rawTab === "steam" ||
     rawTab === "xbox" ||
     rawTab === "gamepass" ||
     rawTab === "ea" ||
     rawTab === "ubisoft" ||
-    rawTab === "fanatical"
+    rawTab === "fanatical" ||
+    rawTab === "epic" ||
+    rawTab === "gog"
       ? rawTab
       : "steam";
   const initialPage = Math.max(
@@ -154,6 +165,8 @@ export default async function DealsPage({
   const ea = filterPornItems(deals.ea, hideAdult);
   const ubisoft = filterPornItems(deals.ubisoft, hideAdult);
   const fanatical = filterPornItems(deals.fanatical, hideAdult);
+  const epicDeals = filterPornItems(deals.epicDeals, hideAdult);
+  const gog = filterPornItems(deals.gog, hideAdult);
   const xboxItems = filterPornItems(xbox.items, hideAdult);
   const gamepassItems = filterPornItems(gamepassPc.items, hideAdult);
 
@@ -167,7 +180,8 @@ export default async function DealsPage({
       <p className="muted">
         台灣區 Steam 特價、免費遊戲領取（Epic／GOG／GamerPower）、Xbox PC
         特價、Game Pass 最近新增，以及 EA、Ubisoft、Fanatical（美國商店、
-        美元計價）特價完整清單，每小時更新一次。
+        美元計價）、Epic（台灣商店、台幣計價）、GOG（美元計價、已換算台幣）
+        特價完整清單，每小時更新一次。
         只列台灣區——跨區帳號可能被鎖，這裡不做跨區切換。
       </p>
       <p className="muted">
@@ -212,6 +226,8 @@ export default async function DealsPage({
         ea={ea}
         ubisoft={ubisoft}
         fanatical={fanatical}
+        epicDeals={epicDeals}
+        gog={gog}
         initialTab={initialTab}
         initialPage={initialPage}
         initialNew={initialNew}

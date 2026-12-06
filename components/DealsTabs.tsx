@@ -11,7 +11,7 @@ import MembershipServiceSection from "./MembershipTabs";
 /** 每頁顯示款數（shawn 定：一次只呈現 30 款，900 款剛好 30 頁）。 */
 const PAGE_SIZE = 30;
 
-type TabKey = "free" | "steam" | "xbox" | "gamepass" | "ea" | "ubisoft" | "fanatical";
+type TabKey = "free" | "steam" | "xbox" | "gamepass" | "ea" | "ubisoft" | "fanatical" | "epic" | "gog";
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: "free", label: "免費遊戲" },
@@ -21,6 +21,8 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: "ea", label: "EA" },
   { key: "ubisoft", label: "UBISOFT" },
   { key: "fanatical", label: "FANATICAL" },
+  { key: "epic", label: "EPIC" },
+  { key: "gog", label: "GOG" },
 ];
 
 /** /deals 分頁框：同一頁上方四個分頁，點了不跳頁（同路由，只更新
@@ -51,7 +53,14 @@ const TABS: { key: TabKey; label: string }[] = [
  *  三家都是美國商店、美元計價；EA 抓特價頁全清單（104 款，見
  *  lib/ea-deals.ts）、Ubisoft 抓特價頁前 36 款（見 lib/ubisoft-deals.ts）、
  *  Fanatical 抓官方 MCP 特價前 100 款（見 lib/fanatical-deals.ts）。
- *  單一來源失敗只讓該分頁顯示空狀態，不拖垮其他分頁。 */
+ *  單一來源失敗只讓該分頁顯示空狀態，不拖垮其他分頁。
+ *  EPIC／GOG 分頁（2026-12-06 新增）：
+ *  Epic 走 GraphQL 直連（台灣商店、台幣計價，見 lib/epic-deals.ts，
+ *  取折扣大→小前 300 款、本體優先）；GOG 走 CheapShark storeID=7
+ *  （美元計價→台幣換算，見 lib/gog-deals.ts，取折扣大→小前 300 款、
+ *  原聲帶／美術書已排除）。兩邊都有 releaseDate，所以新上市篩選
+ *  會顯示（跟 STEAM／XBOX／Game Pass 一樣）；沒有截止日資料的
+ *  （GOG）subLine 留空，跟 Steam 同先例。 */
 export default function DealsTabs({
   freeGames,
   freeGamesUpcoming,
@@ -68,6 +77,8 @@ export default function DealsTabs({
   ea,
   ubisoft,
   fanatical,
+  epicDeals,
+  gog,
   initialTab,
   initialPage,
   initialNew,
@@ -90,6 +101,10 @@ export default function DealsTabs({
   ea: DealsCarouselItem[];
   ubisoft: DealsCarouselItem[];
   fanatical: DealsCarouselItem[];
+  /** Epic 特價（台灣商店、台幣計價，見 lib/epic-deals.ts）。 */
+  epicDeals: DealsCarouselItem[];
+  /** GOG 特價（CheapShark，見 lib/gog-deals.ts）。 */
+  gog: DealsCarouselItem[];
   /** server 從 ?tab=／?page= 讀到的初始分頁／頁碼（無效值已在 page 層濾掉）。 */
   initialTab?: TabKey;
   initialPage?: number;
@@ -110,6 +125,8 @@ export default function DealsTabs({
     ea: 1,
     ubisoft: 1,
     fanatical: 1,
+    epic: 1,
+    gog: 1,
     ...(initialTab && initialPage && initialPage > 1
       ? { [initialTab]: initialPage }
       : {}),
@@ -155,18 +172,24 @@ export default function DealsTabs({
   const [eaFilter, setEaFilter] = useState<KindFilter>("all");
   const [ubisoftFilter, setUbisoftFilter] = useState<KindFilter>("all");
   const [fanaticalFilter, setFanaticalFilter] = useState<KindFilter>("all");
+  const [epicFilter, setEpicFilter] = useState<KindFilter>("all");
+  const [gogFilter, setGogFilter] = useState<KindFilter>("all");
   const steamFilterCounts = kindCounts(steam);
   const xboxFilterCounts = kindCounts(xbox);
   const gamepassFilterCounts = kindCounts(gamepass);
   const eaFilterCounts = kindCounts(ea);
   const ubisoftFilterCounts = kindCounts(ubisoft);
   const fanaticalFilterCounts = kindCounts(fanatical);
+  const epicFilterCounts = kindCounts(epicDeals);
+  const gogFilterCounts = kindCounts(gog);
   const steamFiltered = kindFiltered(steam, steamFilter);
   const xboxFiltered = kindFiltered(xbox, xboxFilter);
   const gamepassFiltered = kindFiltered(gamepass, gamepassFilter);
   const eaFiltered = kindFiltered(ea, eaFilter);
   const ubisoftFiltered = kindFiltered(ubisoft, ubisoftFilter);
   const fanaticalFiltered = kindFiltered(fanatical, fanaticalFilter);
+  const epicFiltered = kindFiltered(epicDeals, epicFilter);
+  const gogFiltered = kindFiltered(gog, gogFilter);
 
   // 「新上市」篩選（2026-12-06，上市日 30 天內含今天，見
   //  lib/deals-carousel.ts isNewRelease）：全頁共用一個開關，跟分類
@@ -201,7 +224,11 @@ export default function DealsTabs({
         ? xboxAll.some((it) => it.releaseDate)
         : key === "gamepass"
           ? gamepass.some((it) => it.releaseDate)
-          : false;
+          : key === "epic"
+            ? epicDeals.some((it) => it.releaseDate)
+            : key === "gog"
+              ? gog.some((it) => it.releaseDate)
+              : false;
   const [newOnly, setNewOnly] = useState(
     (initialNew ?? false) && hasNewData(initialTab ?? "steam")
   );
@@ -222,6 +249,11 @@ export default function DealsTabs({
     ? applyNew(kindFiltered(xboxAll, xboxFilter))
     : xboxFiltered;
   const gamepassVisible = applyNew(gamepassFiltered);
+  // EPIC／GOG：沒有新上市補充清單（跟 EA／UBISOFT／FANATICAL 一樣，
+  // 新上市模式只篩特價清單裡 30 天內上市者）；兩邊的 releaseDate
+  // 是 fetcher 抓的（Epic GraphQL、GOG CheapShark）。
+  const epicVisible = newOnly ? applyNew(epicFiltered) : epicFiltered;
+  const gogVisible = newOnly ? applyNew(gogFiltered) : gogFiltered;
 
   /** 分頁 URL：?tab= 一定帶，?page= 只有 >1 才帶（第 1 頁保持短網址），
    *  ?new=1 只有新上市篩選開著才帶（可分享連結）。 */
@@ -253,7 +285,9 @@ export default function DealsTabs({
         rawTab === "gamepass" ||
         rawTab === "ea" ||
         rawTab === "ubisoft" ||
-        rawTab === "fanatical"
+        rawTab === "fanatical" ||
+        rawTab === "epic" ||
+        rawTab === "gog"
           ? rawTab
           : null;
       if (!tab) return;
@@ -277,6 +311,8 @@ export default function DealsTabs({
     ea: ea.length,
     ubisoft: ubisoft.length,
     fanatical: fanatical.length,
+    epic: epicDeals.length,
+    gog: gog.length,
   };
   /** 免費分頁與各特價分頁的分頁數都以「目前篩選後的清單」為準
    *  （篩選切換時總頁數跟著變）。 */
@@ -295,7 +331,11 @@ export default function DealsTabs({
                 ? ubisoftFiltered.length
                 : key === "fanatical"
                   ? fanaticalFiltered.length
-                  : counts[key];
+                  : key === "epic"
+                    ? epicVisible.length
+                    : key === "gog"
+                      ? gogVisible.length
+                      : counts[key];
   const totalPages = (key: TabKey) =>
     Math.max(1, Math.ceil(visibleCount(key) / PAGE_SIZE));
   const pageItems = (key: TabKey, all: DealsCarouselItem[]) => {
@@ -532,6 +572,8 @@ export default function DealsTabs({
   const eaPage = pageItems("ea", eaFiltered);
   const ubisoftPage = pageItems("ubisoft", ubisoftFiltered);
   const fanaticalPage = pageItems("fanatical", fanaticalFiltered);
+  const epicPage = pageItems("epic", epicVisible);
+  const gogPage = pageItems("gog", gogVisible);
 
   return (
     <div ref={tabsRef} style={{ scrollMarginTop: 64 }}>
@@ -923,6 +965,95 @@ export default function DealsTabs({
               rel="noopener noreferrer"
             >
               Fanatical 商店 →
+            </a>
+          </p>
+        </section>
+      )}
+
+      {active === "epic" && (
+        <section className="deals-section" aria-label="EPIC">
+          {sectionHead(
+            "🟡 EPIC",
+            `折扣大→小 · 特價中 ${epicDeals.length} 款`
+          )}
+          {renderKindFilter(
+            "epic",
+            epicFilter,
+            setEpicFilter,
+            epicFilterCounts,
+            "EPIC 分類"
+          )}
+          {hasNewData("epic") &&
+            renderNewFilter("epic", epicFiltered, epicFiltered)}
+          {epicPage.length > 0 ? (
+            <div className="deals-grid">
+              {epicPage.map((item) => (
+                <DealCard key={item.key} item={item} />
+              ))}
+            </div>
+          ) : newOnly && epicDeals.length > 0 ? (
+            <p className="muted">最近 30 天內上市的遊戲目前沒有。</p>
+          ) : epicFilter !== "all" && epicDeals.length > 0 ? (
+            <p className="muted">這個分類目前沒有項目。</p>
+          ) : (
+            <p className="muted">
+              目前 Epic 台灣商店沒有特價資訊，請稍後再試。
+            </p>
+          )}
+          {renderPager("epic")}
+          <p className="muted">
+            Epic 特價為台幣計價（Epic 台灣商店）。完整清單請看{" "}
+            <a
+              href="https://store.epicgames.com/en-US/browse?onSale=true&sortBy=releaseDate&sortDir=DESC&count=40"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Epic 特價頁 →
+            </a>
+          </p>
+        </section>
+      )}
+
+      {active === "gog" && (
+        <section className="deals-section" aria-label="GOG">
+          {sectionHead(
+            "🟣 GOG",
+            `折扣大→小 · 特價中 ${gog.length} 款`
+          )}
+          {renderKindFilter(
+            "gog",
+            gogFilter,
+            setGogFilter,
+            gogFilterCounts,
+            "GOG 分類"
+          )}
+          {hasNewData("gog") &&
+            renderNewFilter("gog", gogFiltered, gogFiltered)}
+          {gogPage.length > 0 ? (
+            <div className="deals-grid">
+              {gogPage.map((item) => (
+                <DealCard key={item.key} item={item} />
+              ))}
+            </div>
+          ) : newOnly && gog.length > 0 ? (
+            <p className="muted">最近 30 天內上市的遊戲目前沒有。</p>
+          ) : gogFilter !== "all" && gog.length > 0 ? (
+            <p className="muted">這個分類目前沒有項目。</p>
+          ) : (
+            <p className="muted">
+              目前 GOG 沒有特價資訊，請稍後再試。
+            </p>
+          )}
+          {renderPager("gog")}
+          <p className="muted">
+            GOG 特價為美元計價（GOG 全球商店無地區鎖、DRM-free，台灣可買；
+            價格已換算台幣）。完整清單請看{" "}
+            <a
+              href="https://www.gog.com/en/games?priceRange=0,100&discounted=1"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              GOG 特價頁 →
             </a>
           </p>
         </section>

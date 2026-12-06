@@ -1,6 +1,8 @@
 import { fetchEaDeals } from "./ea-deals";
+import { fetchEpicDeals } from "./epic-deals";
 import { fetchFanaticalDeals } from "./fanatical-deals";
 import { fetchFreeGames } from "./free-games";
+import { fetchGogDeals } from "./gog-deals";
 import { decodeEntities } from "./html-entities";
 import { fetchUbisoftDeals } from "./ubisoft-deals";
 import { fetchUsdToTwd } from "./fx";
@@ -46,6 +48,18 @@ import { fetchUsdToTwd } from "./fx";
 //   discountSetting.discountPercentage === 0（2026-11-23 實測：回應沒有
 //   discountPrice 欄位；Mark of the Deep 本週只在 US 回應出現，TW 回應沒有，
 //   所以 TW 本週可能沒有進行中免費遊戲——此時只顯示下週預告，不硬湊）。
+//   Epic 特價（2026-12-06 新增，見 lib/epic-deals.ts）：
+//   走 Epic GraphQL 直連（searchStore，country=TW、onSale=true、
+//   category=games；Vercel 伺服器打得通，本機 VM 被 Cloudflare 擋）。
+//   台幣計價（price.totalPrice 台幣分）、只留 BASE_GAME、100% 免費排除、
+//   折扣由價格算（discountSetting 是「付幾成」，不是折扣 %）、
+//   截止日找跟價格相符的進行中 offer；單次最多 40 筆、分頁抓滿 183 款。
+//   GOG 特價（2026-12-06 新增，見 lib/gog-deals.ts）：
+//   走 CheapShark storeID=7（GOG embed 目錄 API 沒有折扣篩選、要走
+//   427 頁且連打就 overcapacity，不適合放頁面請求）；美元計價→台幣換算、
+//   原聲帶／美術書標題排除、100% 免費排除；取折扣大→小前 300 款。
+//   兩邊都是 live fetch、不寫資料庫；比價暫緩（不併比價牆、不做跨平台
+//   同款比價，見 2026-12-06 epic-import-plan）。
 // 快取：呼叫端用 lib/cached-data.ts 的 unstable_cache 包一層（1 小時），
 // 頁面每次載入不直接打 Steam／Epic API。抓取失敗時該來源回空陣列，
 // 頁面只顯示另一來源；兩邊都失敗時顯示空狀態（頁面不壞）。
@@ -151,6 +165,15 @@ export interface DealsPageData {
   /** Fanatical 特價（官方授權序號商、美國商店、美元計價；
    *  見 lib/fanatical-deals.ts）。只含特價品項；免費品項已合併進 freeGames。 */
   fanatical: DealsCarouselItem[];
+  /** Epic 特價（台灣商店、台幣計價；見 lib/epic-deals.ts，
+   *  GraphQL 直連）。只含特價品項（本體、折扣 <100%）；
+   *  免費品項已合併進 freeGames（不要跟 epicCurrent／epicUpcoming
+   *  免費陣列混淆）。 */
+  epicDeals: DealsCarouselItem[];
+  /** GOG 特價（CheapShark storeID=7、美元計價→台幣換算；
+   *  見 lib/gog-deals.ts）。只含特價品項（本體、折扣 <100%、
+   *  原聲帶／美術書已排除）；免費品項已合併進 freeGames。 */
+  gog: DealsCarouselItem[];
   /** 抓取時間（ISO），除錯／快取觀察用。 */
   fetchedAt: string;
   steamCount: number;
@@ -170,6 +193,8 @@ export interface DealsPageData {
   eaCount: number;
   ubisoftCount: number;
   fanaticalCount: number;
+  epicCount: number;
+  gogCount: number;
 }
 
 const STEAM_URL =
@@ -857,7 +882,7 @@ export async function fetchDealsPage(): Promise<DealsPageData> {
   // er-api 即時、失敗退靜態快照，見 lib/fx.ts），三家共用同一匯率、
   // 不用各抓一次。整頁每小時快取，匯率每小時也只抓一次。
   const usdToTwdRate = await fetchUsdToTwd();
-  const [steamSearch, epicRes, freeRes, eaRes, ubiRes, fanRes] =
+  const [steamSearch, epicRes, freeRes, eaRes, ubiRes, fanRes, epicDealsRes, gogRes] =
     await Promise.allSettled([
       fetchSteamSearchTop(),
       fetchJson(EPIC_URL),
@@ -865,6 +890,8 @@ export async function fetchDealsPage(): Promise<DealsPageData> {
       fetchEaDeals(usdToTwdRate),
       fetchUbisoftDeals(usdToTwdRate),
       fetchFanaticalDeals(usdToTwdRate),
+      fetchEpicDeals(),
+      fetchGogDeals(usdToTwdRate),
     ]);
   let steamItems: DealsCarouselItem[] = [];
   let steamFree: DealsCarouselItem[] = [];
@@ -942,6 +969,19 @@ export async function fetchDealsPage(): Promise<DealsPageData> {
   if (fanRes.status === "rejected") {
     console.warn("[deals-carousel] Fanatical 特價抓取失敗：", fanRes.reason);
   }
+  // Epic／GOG 特價（2026-12-06 新增，見 lib/epic-deals.ts／
+  // lib/gog-deals.ts）：各自失敗回空陣列、不拖垮其他來源；
+  // 下次快取到期自動重抓（每小時，見 lib/cached-data.ts）。
+  // 免費／特價分流：兩個 fetcher 已排除 100% 免費（免費走 freeGames），
+  // 這裡不再拆分，直接進各平台自己的特價分頁。
+  const epicDeals = epicDealsRes.status === "fulfilled" ? epicDealsRes.value : [];
+  const gog = gogRes.status === "fulfilled" ? gogRes.value : [];
+  if (epicDealsRes.status === "rejected") {
+    console.warn("[deals-carousel] Epic 特價抓取失敗：", epicDealsRes.reason);
+  }
+  if (gogRes.status === "rejected") {
+    console.warn("[deals-carousel] GOG 特價抓取失敗：", gogRes.reason);
+  }
   const isFreeItem = (it: DealsCarouselItem) =>
     (it.freeKinds?.length ?? 0) > 0;
   const eaFree = eaAll.filter(isFreeItem);
@@ -972,6 +1012,8 @@ export async function fetchDealsPage(): Promise<DealsPageData> {
     ea,
     ubisoft,
     fanatical,
+    epicDeals,
+    gog,
     fetchedAt: new Date(nowMs).toISOString(),
     steamCount: steamItems.length,
     steamFreeCount: steamFree.length,
@@ -982,5 +1024,7 @@ export async function fetchDealsPage(): Promise<DealsPageData> {
     eaCount: ea.length,
     ubisoftCount: ubisoft.length,
     fanaticalCount: fanatical.length,
+    epicCount: epicDeals.length,
+    gogCount: gog.length,
   };
 }
