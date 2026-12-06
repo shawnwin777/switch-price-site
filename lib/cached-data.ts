@@ -699,7 +699,10 @@ export const getCachedUpcomingPage = unstable_cache(
  *  失敗（unavailable）時拋錯、不快取空結果，頁面端接住後顯示
  *  「資料準備中」（跟準備上市同一套做法）。key 單獨開，不跟牆面
  *  列表共用；每天數字會變（30 天視窗每天往前滑一天），1 小時快取
- *  內的數字是當天快照，誤差最多 1 小時可接受。 */
+ *  內的數字是當天快照，誤差最多 1 小時可接受。
+ *  2026-12-06 12:24：成人過濾 migration 跑完（Dark Fantasy Girls
+ *  is_porn=true），舊快取 1 小時內總數還會是 316，key 換 v2 強制重算
+ *  （重算後 315）。 */
 export const getCachedNewReleasesCount = unstable_cache(
   async (hideAdult = true): Promise<NewReleasesCountResult> => {
     const result = await fetchNewReleasesCountPublic(
@@ -711,7 +714,7 @@ export const getCachedNewReleasesCount = unstable_cache(
     }
     return result;
   },
-  ["new-releases-count-v1"],
+  ["new-releases-count-v2"],
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["new-releases-count"] }
 );
 
@@ -721,7 +724,9 @@ export const getCachedNewReleasesCount = unstable_cache(
  *  （未具名排除、30 天視窗），總數才對得上卡片。
  *  失敗（unavailable）時拋錯、不快取空結果，頁面端 try/catch 接住後
  *  照樣顯示「資料補充中」（跟準備上市同一套做法）。key 另外開
- *  new-releases-page-v1，不跟總數共用。 */
+ *  new-releases-page-v2，不跟總數共用。2026-12-06 12:24：成人過濾
+ *  migration 跑完（Dark Fantasy Girls is_porn=true），舊快取 1 小時內
+ *  頁面還會顯示它，key 換 v2 強制重算（重算後它消失、總數 315）。 */
 export const getCachedNewReleasesPage = unstable_cache(
   async (page: number, hideAdult = true): Promise<NewReleasesPageResult> => {
     const result = await fetchNewReleasesPagePublic(
@@ -734,7 +739,7 @@ export const getCachedNewReleasesPage = unstable_cache(
     }
     return result;
   },
-  ["new-releases-page-v1"],
+  ["new-releases-page-v2"],
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["new-releases"] }
 );
 
