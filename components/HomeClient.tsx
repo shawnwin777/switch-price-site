@@ -473,7 +473,7 @@ export default function HomeClient({
               className={`chip ${filters.newRelease ? "active" : ""}`}
               onClick={() => applyFilter({ newRelease: true })}
             >
-              🆕 新上市
+              🔥 新上市
             </button>
           </div>
         </div>

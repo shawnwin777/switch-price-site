@@ -154,6 +154,9 @@ export const HOME_PAGE_SIZE = 18;
 export const NEAR_LOW_PAGE_SIZE = 100;
 export const UPCOMING_PAGE_SIZE = 100;
 
+/** 新上市列表頁（/new-releases）每頁筆數（跟準備上市一樣，100 款）。 */
+export const NEW_RELEASES_PAGE_SIZE = 100;
+
 /** games / games_with_price_stats 查詢時明確選取的遊戲欄位（不含統計欄位）。
  *  人數／語言欄位（2026-12-06）：牆面卡片要顯示人數小標籤、詳情頁語言行
  *  也要，連同 genre 一起選；games 表 2026-12-04 已有這些欄位，view 是
@@ -2308,7 +2311,7 @@ export async function fetchUpcomingPagePublic(
 // 原則：新上市跟特價沒關係）。
 // 計數範圍跟旁邊的快捷卡一致：未具名不上牆、色情遊戲預設隱藏
 // （hideAdult=true 時扣掉）；商品類型不限（牆面預設全部，DLC／
-// 組合包也算——跟卡片連到的 /switch-price?new=1 畫面同一批）。
+// 組合包也算——跟專屬頁 /new-releases 與牆面 ?new=1 畫面同一批）。
 // ============================================================================
 
 /** 新上市天數：跟 lib/deals-carousel.ts 的 NEW_RELEASE_DAYS 同步（30）。 */
@@ -2358,4 +2361,106 @@ export async function fetchNewReleasesCountPublic(
     return { total: 0, unavailable: true };
   }
   return { total: count ?? 0, unavailable: false };
+}
+
+export interface NewReleasesPageResult {
+  games: GameWithPrices[];
+  total: number;
+  page: number;
+  totalPages: number;
+  /** release_date 欄位還不存在或查詢失敗（顯示「資料補充中」用）。 */
+  unavailable: boolean;
+}
+
+/** 新上市列表頁（/new-releases 即時版；頁面改走快取版，邏輯相同）。
+ *  查詢條件跟快捷卡總數 fetchNewReleasesCountPublic 完全一致
+ *  （未具名排除、30 天視窗、成人過濾），總數才對得上卡片的數字。
+ *  排序：上市日新 → 舊（這頁的主角就是新；同日再按 id，順序穩定）。
+ *  hideAdult=true（預設）時色情遊戲在 DB 層就排除，總數也跟著扣掉。 */
+export async function fetchNewReleasesPagePublic(
+  db: SupabaseClient,
+  page: number,
+  hideAdult = true
+): Promise<NewReleasesPageResult> {
+  const p = Math.max(1, page);
+  const empty: NewReleasesPageResult = {
+    games: [],
+    total: 0,
+    page: p,
+    totalPages: 0,
+    unavailable: true,
+  };
+  const win = newReleaseWindow();
+  // 成人過濾用 games.is_porn 生成欄位（pattern 太長不能塞
+  // PostgREST URL，見 lib/adult-filter.ts）。
+  const adultFilter = (
+    q: PostgrestFilterBuilder<any, any, any, any>
+  ): PostgrestFilterBuilder<any, any, any, any> =>
+    hideAdult ? q.eq("is_porn", false) : q;
+  const { data, count, error } = await adultFilter(
+    db
+      .from("games")
+      .select(GAME_COLUMNS + ",release_date", { count: "exact" })
+      .eq("is_unnamed", false)
+      .gte("release_date", win.from)
+      .lte("release_date", win.to)
+      .order("release_date", { ascending: false })
+      .order("id", { ascending: true })
+  ).range((p - 1) * NEW_RELEASES_PAGE_SIZE, p * NEW_RELEASES_PAGE_SIZE - 1);
+  if (error || !data) {
+    // 越界頁碼（PostgREST 416）：先跑一次 head count 取正確總數，
+    // 回空頁＋正確 totalPages，不要把錯誤當成 unavailable，
+    // 頁面層的「越界導回最後一頁」才能生效。
+    if (error && isRangeNotSatisfiableError(error)) {
+      const { count: totalCount, error: totalError } = await adultFilter(
+        db
+          .from("games")
+          .select("id", { count: "exact", head: true })
+          .eq("is_unnamed", false)
+          .gte("release_date", win.from)
+          .lte("release_date", win.to)
+      );
+      if (!totalError && totalCount != null) {
+        const total = totalCount;
+        return {
+          games: [],
+          total,
+          page: p,
+          totalPages:
+            total > 0 ? Math.ceil(total / NEW_RELEASES_PAGE_SIZE) : 0,
+          unavailable: false,
+        };
+      }
+    }
+    if (error) console.warn("[data] 新上市列表查詢失敗：", error.message);
+    return empty;
+  }
+  const total = count ?? 0;
+  const games = data as unknown as Game[];
+  if (games.length === 0) {
+    return {
+      games: [],
+      total,
+      page: p,
+      totalPages: total > 0 ? Math.ceil(total / NEW_RELEASES_PAGE_SIZE) : 0,
+      unavailable: false,
+    };
+  }
+  const ids = games.map((g) => g.id);
+  const extras = await fetchExtrasForIds(db, ids);
+  const result = games.map((g) =>
+    toGameWithPrices(
+      g,
+      extras.prices,
+      extras.likeCount.get(g.id) ?? 0,
+      extras.collectionCount.get(g.id) ?? 0
+    )
+  );
+  return {
+    games: result,
+    total,
+    page: p,
+    totalPages: Math.ceil(total / NEW_RELEASES_PAGE_SIZE),
+    unavailable: false,
+  };
 }

@@ -318,8 +318,8 @@ export default async function HomePage({
       </div>
       <LimitedTimeFreeSection items={limitedTimeFreeItems} />
       <div className="feature-cards">
-        <Link href="/switch-price?new=1" className="feature-card">
-          <div className="feature-card-title">🆕 新上市遊戲</div>
+        <Link href="/new-releases" className="feature-card">
+          <div className="feature-card-title">🔥 新上市遊戲</div>
           <div className="feature-card-sub">
             {newReleases.unavailable
               ? "資料準備中"

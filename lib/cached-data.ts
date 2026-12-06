@@ -38,6 +38,7 @@ import {
   fetchLimitedTimeFreePublic,
   fetchNearLowPagePublic,
   fetchNewReleasesCountPublic,
+  fetchNewReleasesPagePublic,
   fetchUpcomingPagePublic,
   getLatestFx,
   getLatestPriceUpdate,
@@ -49,6 +50,7 @@ import {
   type LimitedTimeFreeGame,
   type NearLowPageResult,
   type NewReleasesCountResult,
+  type NewReleasesPageResult,
   type UpcomingPageResult,
 } from "./data";
 
@@ -707,6 +709,29 @@ export const getCachedNewReleasesCount = unstable_cache(
   },
   ["new-releases-count-v1"],
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["new-releases-count"] }
+);
+
+/** 新上市列表頁（/new-releases，單一索引查詢，快取整頁結果）。
+ *  2026-12-06：牆頂快捷卡改連專屬頁面（之前連 /switch-price?new=1
+ *  牆面篩選；牆面篩選本身留著不動）。查詢條件跟總數 getter 一致
+ *  （未具名排除、30 天視窗），總數才對得上卡片。
+ *  失敗（unavailable）時拋錯、不快取空結果，頁面端 try/catch 接住後
+ *  照樣顯示「資料補充中」（跟準備上市同一套做法）。key 另外開
+ *  new-releases-page-v1，不跟總數共用。 */
+export const getCachedNewReleasesPage = unstable_cache(
+  async (page: number, hideAdult = true): Promise<NewReleasesPageResult> => {
+    const result = await fetchNewReleasesPagePublic(
+      createPublicClient(),
+      page,
+      hideAdult
+    );
+    if (result.unavailable) {
+      throw new Error("新上市查詢失敗（資料補充中）");
+    }
+    return result;
+  },
+  ["new-releases-page-v1"],
+  { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["new-releases"] }
 );
 
 /** 歷史低價列表頁（/historical-low）：目前最低價 = 歷史低價的遊戲，

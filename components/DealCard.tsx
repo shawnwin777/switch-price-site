@@ -56,7 +56,7 @@ export default function DealCard({ item }: { item: DealsCarouselItem }) {
             讓「新上市」篩選的結果看得到依據；沒有上市日資料的不顯示。 */}
         {item.releaseDate && isNewRelease(item.releaseDate) && (
           <span className="deals-sub">
-            🆕 {item.releaseDate.replaceAll("-", "/")} 上市
+            🔥 {item.releaseDate.replaceAll("-", "/")} 上市
           </span>
         )}
         {item.subLine && (

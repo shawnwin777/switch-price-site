@@ -515,7 +515,7 @@ export default function DealsTabs({
               window.history.replaceState(null, "", tabUrl(tab, 1, true));
             }}
           >
-            🆕 新上市 ({newCount(mergedItems)})
+            🔥 新上市 ({newCount(mergedItems)})
           </button>
         </div>
       </div>
