@@ -9,14 +9,15 @@ export const revalidate = 86400;
 
 const SITE_URL = "https://shawn-game-studio.vercel.app";
 
-// 內容頁清單（/ 本身 307 轉到 /home，不列入 sitemap——
-// Google 建議不要把轉址 URL 放進 sitemap，改列 /home）。
+// 內容頁清單（2026-12-07 B 方案：首頁搬回根目錄 /，sitemap 直接列 /；
+// 舊 /home 由 middleware 301 轉到 /，不列入 sitemap——
+// Google 建議不要把轉址 URL 放進 sitemap）。
 const STATIC_PAGES: {
   path: string;
   priority: number;
   changeFrequency: MetadataRoute.Sitemap[number]["changeFrequency"];
 }[] = [
-  { path: "/home", priority: 1.0, changeFrequency: "daily" },
+  { path: "/", priority: 1.0, changeFrequency: "daily" },
   { path: "/switch-price", priority: 0.9, changeFrequency: "daily" },
   { path: "/deals", priority: 0.9, changeFrequency: "daily" },
   { path: "/console", priority: 0.9, changeFrequency: "daily" },

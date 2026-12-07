@@ -1,15 +1,12 @@
-import { getAdultState } from "@/lib/adult-auth";
 import {
-  getCachedDealsPage,
-  getCachedGamePassNew,
-  getCachedSteamNew,
-  getCachedXboxPcDeals,
-} from "@/lib/cached-data";
-import type { DealsCarouselItem, DealsPageData } from "@/lib/deals-carousel";
+  getDealsNewDataTabs,
+  getDealsTabCounts,
+  getDealsTabPage,
+  loadDealsPageData,
+  type DealsTabKey,
+  type DealsTabPage,
+} from "@/lib/deals-page-data";
 import { formatTaipei } from "@/lib/format";
-import type { GamePassNewData } from "@/lib/gamepass";
-import type { XboxPcDealsData } from "@/lib/xbox-deals";
-import { filterPornItems } from "@/lib/adult-filter";
 import AdultToggle from "@/components/AdultToggle";
 import DealsTabs from "@/components/DealsTabs";
 import BackButton from "@/components/BackButton";
@@ -50,48 +47,14 @@ export const metadata = {
  *  家機不在這頁：2026-11-23 12:17 shawn 改方向，Xbox 家機改去獨立頁
  *  /console（PS 家機也在那頁等上線），本頁維持 PC 頁。
  *  資料伺服器端抓取、每小時快取（lib/cached-data.ts）。
+ *  瘦身（2026-12-07 SEO 第二批）：之前全量 ~3000 款一次餵給 client
+ *  元件，初始 HTML 1.4MB；現在頁面只拿初始分頁當頁 30 款
+ *  （getDealsTabPage），切分頁／翻頁／篩選走 /api/deals-page
+ *  即時抓。抓取＋過濾邏輯只寫在 lib/deals-page-data.ts 一處，
+ *  頁面與 API 共用，不會漂移。
  *  版權聲明（2026-11-26 新增，頁面最下方）：本頁各平台的遊戲名稱、
  *  圖片、價格皆取自該平台官方商店，版權與商標歸各權利人所有；
  *  本站與各平台均無關聯，亦未獲得其背書或授權。 */
-const EMPTY_DEALS: DealsPageData = {
-  items: [],
-  steam: [],
-  steamFree: [],
-  epicCurrent: [],
-  epicUpcoming: [],
-  freeGames: [],
-  freeGamesUpcoming: [],
-  ea: [],
-  ubisoft: [],
-  fanatical: [],
-  epicDeals: [],
-  gog: [],
-  fetchedAt: "",
-  steamCount: 0,
-  steamFreeCount: 0,
-  steamTotalCount: 0,
-  steamFromFallback: false,
-  epicCurrentCount: 0,
-  epicUpcomingCount: 0,
-  eaCount: 0,
-  ubisoftCount: 0,
-  fanaticalCount: 0,
-  epicCount: 0,
-  gogCount: 0,
-};
-const EMPTY_XBOX_PC: XboxPcDealsData = {
-  items: [],
-  newItems: [],
-  fetchedAt: "",
-  totalCount: 0,
-  shownCount: 0,
-};
-const EMPTY_GAMEPASS: GamePassNewData = {
-  items: [],
-  fetchedAt: "",
-  totalCount: 0,
-  shownCount: 0,
-};
 
 export default async function DealsPage({
   searchParams,
@@ -102,16 +65,7 @@ export default async function DealsPage({
   // ?new=1 決定初始新上市篩選（2026-12-06，只有有上市日資料的分頁才生效，
   //  沒資料的分頁會自動關掉，見 components/DealsTabs.tsx）。
   const rawTab = searchParams.tab;
-  const initialTab:
-    | "free"
-    | "steam"
-    | "xbox"
-    | "gamepass"
-    | "ea"
-    | "ubisoft"
-    | "fanatical"
-    | "epic"
-    | "gog" =
+  const initialTab: DealsTabKey =
     rawTab === "free" ||
     rawTab === "steam" ||
     rawTab === "xbox" ||
@@ -127,48 +81,18 @@ export default async function DealsPage({
     1,
     parseInt(searchParams.page ?? "1", 10) || 1
   );
-  const initialNew = searchParams.new === "1";
-  // 單一來源抓失敗時（getter 拋錯、空結果不進快取）只讓該分頁顯示空狀態，
-  // 不拖垮整頁；下次請求會重抓（2026-11-23 Xbox 三分頁 18:14 中毒的教訓）。
-  const [deals, xbox, gamepassPc, steamNewRaw, { showAdult, isLoggedIn }] =
-    await Promise.all([
-      getCachedDealsPage().catch(() => EMPTY_DEALS),
-      getCachedXboxPcDeals().catch(() => EMPTY_XBOX_PC),
-      getCachedGamePassNew("pc").catch(() => EMPTY_GAMEPASS),
-      // Steam 新上市補充（獨立 3 小時快取，見 lib/cached-data.ts
-      // getCachedSteamNew）：抓失敗回空陣列，新上市模式退回只篩特價清單。
-      getCachedSteamNew().catch(() => [] as DealsCarouselItem[]),
-      getAdultState(),
-    ]);
-  // 成人 opt-in（2026-12-04，登入才能看）：必須同時已登入＋已勾選
-  // 才顯示色情遊戲，預設隱藏（見 lib/adult-auth.ts）。
-  // 快取裡的原始清單不動（各頁共用），在頁面層過濾後再餵給
-  // 分頁元件——分頁數量由陣列長度算，過濾後自動正確。
-  // 注意：steamTotalCount／xboxTotalCount 等是來源 API 回報的原始總數，
-  // 無法精確扣掉色情遊戲（要掃完整清單才知道），附註文案維持原口徑。
-  const hideAdult = !showAdult;
-  const freeGames = filterPornItems(deals.freeGames, hideAdult);
-  const freeGamesUpcoming = filterPornItems(deals.freeGamesUpcoming, hideAdult);
-  const steamFree = filterPornItems(deals.steamFree, hideAdult);
-  const steam = filterPornItems(deals.steam, hideAdult);
-  // 新上市補充清單（30 天內上市、未特價的原價遊戲）同樣過成人過濾，
-  // 再對特價清單（steam＋steamFree）去重，特價版優先。
-  const steamNew = filterPornItems(steamNewRaw, hideAdult).filter((it) => {
-    if (
-      steam.some((s) => s.key === it.key) ||
-      steamFree.some((s) => s.key === it.key)
-    )
-      return false;
-    return true;
+  const data = await loadDealsPageData();
+  const newDataTabs = getDealsNewDataTabs(data);
+  // 沒有上市日資料的分頁不保留新上市篩選（跟舊 client 版同一套邏輯）。
+  const initialNew =
+    searchParams.new === "1" && newDataTabs.includes(initialTab);
+  const initialData: DealsTabPage = getDealsTabPage(data, initialTab, {
+    page: initialPage,
+    kind: "all",
+    newOnly: initialNew,
+    freeFilter: "all",
   });
-  const xboxNew = filterPornItems(xbox.newItems, hideAdult);
-  const ea = filterPornItems(deals.ea, hideAdult);
-  const ubisoft = filterPornItems(deals.ubisoft, hideAdult);
-  const fanatical = filterPornItems(deals.fanatical, hideAdult);
-  const epicDeals = filterPornItems(deals.epicDeals, hideAdult);
-  const gog = filterPornItems(deals.gog, hideAdult);
-  const xboxItems = filterPornItems(xbox.items, hideAdult);
-  const gamepassItems = filterPornItems(gamepassPc.items, hideAdult);
+  const counts = getDealsTabCounts(data);
 
   return (
     <>
@@ -186,54 +110,44 @@ export default async function DealsPage({
       </p>
       <p className="muted">
         資料更新：
-        {deals.fetchedAt ? formatTaipei(deals.fetchedAt) : "尚無資料"}
+        {data.fetchedAt ? formatTaipei(data.fetchedAt) : "尚無資料"}
       </p>
       <div className="filter-row">
-        <AdultToggle showAdult={showAdult} isLoggedIn={isLoggedIn} />
+        <AdultToggle showAdult={data.showAdult} isLoggedIn={data.isLoggedIn} />
       </div>
       {/* 高-1：Steam 顯示的是 specials 備援（只有 10 款精選）時，在 STEAM
           分頁上方顯示「資料暫時不完整」提示（STEAM 是預設分頁，進頁就看得到；
           分頁框內的文案在 components/DealsTabs.tsx，不在本檔範圍）。
           中-6：STEAM 取數範圍附註——白話版：依折扣大→小取前 1500（本體 1200＋DLC 300），
           不是台灣區全部特價（程式現況，見 lib/deals-carousel.ts）。 */}
-      {deals.steamFromFallback && (
+      {data.steamFromFallback && (
         <p className="muted">
           ⚠️ Steam 資料暫時不完整：特價搜尋暫時抓不到，目前 STEAM 只顯示{" "}
-          {steam.length} 款精選（不是完整特價清單）；每小時會重新抓取，
+          {counts.steam} 款精選（不是完整特價清單）；每小時會重新抓取，
           恢復後自動回到完整清單。Epic 免費遊戲與其他分頁不受影響。
         </p>
       )}
       <p className="muted">
         STEAM 是以折扣大到小，取前 1500 款（本體前 1200＋DLC 前 300），不是台灣區全部
-        {deals.steamTotalCount > 0
-          ? ` ${deals.steamTotalCount.toLocaleString("zh-Hant-TW")} 款`
+        {data.steamTotalCount > 0
+          ? ` ${data.steamTotalCount.toLocaleString("zh-Hant-TW")} 款`
           : "約 20,529 款"}
         特價。
       </p>
       <DealsTabs
-        freeGames={freeGames}
-        freeGamesUpcoming={freeGamesUpcoming}
-        steamFree={steamFree}
-        steam={steam}
-        steamNew={steamNew}
-        steamTotalCount={deals.steamTotalCount}
-        steamFromFallback={deals.steamFromFallback}
-        xbox={xboxItems}
-        xboxNew={xboxNew}
-        xboxTotalCount={xbox.totalCount}
-        gamepass={gamepassItems}
-        gamepassTotalCount={gamepassPc.totalCount}
-        ea={ea}
-        ubisoft={ubisoft}
-        fanatical={fanatical}
-        epicDeals={epicDeals}
-        gog={gog}
+        initialData={initialData}
+        counts={counts}
+        newDataTabs={newDataTabs}
+        steamTotalCount={data.steamTotalCount}
+        steamFromFallback={data.steamFromFallback}
+        xboxTotalCount={data.xboxTotalCount}
+        gamepassTotalCount={data.gamepassTotalCount}
         initialTab={initialTab}
         initialPage={initialPage}
         initialNew={initialNew}
       />
       {/* 版權聲明（2026-11-26 新增，整頁最下方）：本頁各平台的遊戲名稱、
-          圖片、價格皆取自該平台官方商店，版權與商標歸各權利人所有；
+          圖片、價格皆取自各平台官方商店，版權與商標歸各權利人所有；
           本站與各平台均無關聯，亦未獲得其背書或授權；圖片為直接引用
           官方商店圖片連結，未下載轉存；價格僅供參考，以各官方商店
           結帳頁為準。語氣跟頁尾非官方聲明一致。 */}

@@ -15,7 +15,7 @@ export default async function LoginPage({
   searchParams: Params;
 }) {
   // 已登入者打開 /login 不停在登入頁，直接導去 ?next= 指定的站內頁
-  //（未帶 next 或 next 不合規格時回 /home）。
+  //（未帶 next 或 next 不合規格時回 /）。
   const user = await getCurrentUser();
   if (user) {
     const raw = searchParams.next;

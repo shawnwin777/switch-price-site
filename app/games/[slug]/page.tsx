@@ -80,6 +80,13 @@ export async function generateMetadata({
     return {};
   }
   if (!game) return {};
+  // 色情遊戲頁加 noindex（2026-12-07，shawn 批准）：Google 不要收錄，
+  // 搜尋遊戲名時標題／描述不會出現在搜尋結果裡，保護網站整體形象。
+  // 判斷用 DB is_porn 生成欄位（select("*") 一定有），標題 pattern 當備援。
+  const isAdult =
+    game.is_porn === true ||
+    isPornTitle(game.title_zh) ||
+    isPornTitle(game.title_en);
   const name = game.title_zh || game.title_en || params.slug;
   const platform = game.platform ?? "Switch";
   // 價格優先台灣價（本站主力客群），沒有台灣價才用最低價。
@@ -131,6 +138,7 @@ export async function generateMetadata({
   return {
     title,
     description,
+    ...(isAdult ? { robots: { index: false, follow: true } } : {}),
     alternates: { canonical: `/games/${params.slug}` },
     openGraph: {
       title,
@@ -232,13 +240,76 @@ export default async function GameDetailPage({
     fetchRelatedGames(db, game0.id, hideAdult),
   ]);
 
+  // JSON-LD（2026-12-07 SEO 第二批）：Product＋Offer，只寫已驗證的事實、
+  // 跟頁面可見內容一致（價格選擇跟 generateMetadata 同一套：台灣價優先、
+  // 沒有台灣價才用最低價；priceValidUntil＝可見「特價至」那天的台北日期）。
+  // 色情遊戲不輸出（跟 noindex 同一套判斷：不把成人內容餵給搜尋引擎）。
+  // 沒有價格時只寫 Product 本體、不寫 offers，不捏數字。
+  const jsonLd = (() => {
+    const isAdult =
+      game.is_porn === true ||
+      isPornTitle(game.title_zh) ||
+      isPornTitle(game.title_en);
+    if (isAdult) return null;
+    const name = game.title_zh || game.title_en || params.slug;
+    const twPrice =
+      game.prices.find((p) => p.country === "TW" && p.price_twd != null) ??
+      null;
+    const price = twPrice ?? cheapestPrice(game.prices);
+    const priceTwd = price?.price_twd ?? null;
+    const onSale = price ? isPriceOnSale(price) : false;
+    const url = `https://shawn-game-studio.vercel.app/games/${params.slug}`;
+    const product: Record<string, unknown> = {
+      "@context": "https://schema.org",
+      "@type": "Product",
+      name,
+      url,
+    };
+    if (game.cover_url && game.cover_url.startsWith("http")) {
+      product.image = game.cover_url;
+    }
+    if (priceTwd != null) {
+      const offer: Record<string, unknown> = {
+        "@type": "Offer",
+        priceCurrency: "TWD",
+        price: priceTwd,
+        availability: "https://schema.org/InStock",
+        url,
+      };
+      if (onSale && price?.sale_end) {
+        const end = new Date(price.sale_end);
+        if (!Number.isNaN(end.getTime())) {
+          offer.priceValidUntil = new Intl.DateTimeFormat("en-CA", {
+            timeZone: "Asia/Taipei",
+            year: "numeric",
+            month: "2-digit",
+            day: "2-digit",
+          }).format(end);
+        }
+      }
+      product.offers = offer;
+    }
+    return product;
+  })();
+
   return (
-    <GameDetailClient
-      game={game}
-      initialComments={comments}
-      collectedByMe={game.collected_by_me}
-      purchasedByMe={game.purchased_by_me}
-      related={related}
-    />
+    <>
+      {jsonLd && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c"),
+          }}
+        />
+      )}
+      <GameDetailClient
+        game={game}
+        initialComments={comments}
+        collectedByMe={game.collected_by_me}
+        purchasedByMe={game.purchased_by_me}
+        related={related}
+      />
+    </>
   );
 }
+

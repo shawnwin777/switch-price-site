@@ -4,7 +4,7 @@
 
 ## 主要頁面
 
-- [首頁](https://shawn-game-studio.vercel.app/home)：今日特價、免費遊戲、新上市、熱門遊戲。
+- [首頁](https://shawn-game-studio.vercel.app/)：今日特價、免費遊戲、新上市、熱門遊戲。
 - [Switch 跨區比價牆](https://shawn-game-studio.vercel.app/switch-price)：任天堂 Switch 遊戲 35 國跨區比價，可依平台、類型、人數、語言（繁體／簡體中文）篩選。
 - [PC 特價](https://shawn-game-studio.vercel.app/deals)：Steam、Epic、GOG、EA、Ubisoft、Fanatical 特價，含免費遊戲分頁。
 - [家機特價](https://shawn-game-studio.vercel.app/console)：PlayStation、Xbox、Game Pass 特價。

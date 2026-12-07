@@ -13,7 +13,7 @@ export default function LoginClient() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
   const searchParams = useSearchParams();
-  const next = searchParams.get("next") ?? "/home";
+  const next = searchParams.get("next") ?? "/";
 
   useEffect(() => {
     const db = createSupabaseBrowserClient();
@@ -27,7 +27,7 @@ export default function LoginClient() {
       const db = createSupabaseBrowserClient();
       // 登入後返回頁寫進 cookie（spc-next），不再放 redirectTo 的 ?next=：
       // 實測 ?next= 會在 Supabase／Google 來回中被弄丟（/switch-price 登入
-      // 後仍跳回 /home），cookie 不走 OAuth 參數，callback 改從 cookie 讀。
+      // 後仍跳回 /），cookie 不走 OAuth 參數，callback 改從 cookie 讀。
       document.cookie = `spc-next=${encodeURIComponent(safeNext(next))}; path=/; max-age=600; SameSite=Lax`;
       const redirectTo = `${window.location.origin}/auth/callback`;
       const { error } = await db.auth.signInWithOAuth({
@@ -69,7 +69,7 @@ export default function LoginClient() {
           登入服務由第三方平台及 Supabase 提供，僅處理維持網站功能所必要的帳號資訊及操作紀錄。我們只會記錄：你的帳號識別碼（用來對應收藏）、你收藏了哪些遊戲、你按了哪些讚、你寫了哪些留言。
         </p>
         <p>
-          如需查詢、更正或刪除帳號與相關資料，請透過<a href="/home">本站聯絡管道</a>提出申請。
+          如需查詢、更正或刪除帳號與相關資料，請透過<a href="/">本站聯絡管道</a>提出申請。
         </p>
       </div>
 

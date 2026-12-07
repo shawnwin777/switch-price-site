@@ -29,7 +29,7 @@ export default function manifest(): MetadataRoute.Manifest {
     orientation: "portrait",
     scope: "/",
     short_name: "SGS",
-    start_url: "/home",
+    start_url: "/",
     theme_color: "#050816",
   };
 }

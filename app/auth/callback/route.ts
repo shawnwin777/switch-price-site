@@ -6,7 +6,7 @@ import { safeNext } from "@/lib/safe-next";
 // Supabase Auth OAuth 回呼：GET /auth/callback?code=...&next=...
 //   Google / Discord 登入按鈕（components/LoginClient.tsx）的 redirectTo 指向這裡。
 // 流程：用授權碼向 Supabase 交換 session（PKCE code verifier 存在 cookie，
-// 由 @supabase/ssr 自動帶上），成功後導回 /home 或 ?next=／spc-next cookie
+// 由 @supabase/ssr 自動帶上），成功後導回 / 或 ?next=／spc-next cookie
 // 指定的站內頁（cookie 由 LoginClient 登入前寫入）。
 //
 // 回呼網址由 NEXT_PUBLIC_SITE_URL 組合（${NEXT_PUBLIC_SITE_URL}/auth/callback），

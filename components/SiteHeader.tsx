@@ -44,10 +44,10 @@ export default function SiteHeader() {
 
   /* 登入連結帶 next=目前路徑（含 query），登入完成後回到這一頁。
    * （在 /login 本身時 next=/login，登入頁的 server 端檢查會把它
-   *  擋下、改導 /home，不會迴圈。） */
+   *  擋下、改導 /，不會迴圈。） */
   const search = searchParams.toString();
   const loginHref = `/login?next=${encodeURIComponent(
-    (pathname ?? "/home") + (search ? `?${search}` : "")
+    (pathname ?? "/") + (search ? `?${search}` : "")
   )}`;
 
   /* 換頁時收起手機版漢堡選單。 */
@@ -77,9 +77,9 @@ export default function SiteHeader() {
     router.refresh();
   }
 
-  /* 首頁 /home 不顯示上方導覽列：首頁本身就是選單，登入入口改在
+  /* 首頁 / 不顯示上方導覽列：首頁本身就是選單，登入入口改在
    * 首頁選單第一排「會員登入」；其他頁的導覽列完全不受影響。 */
-  if (pathname === "/home" || pathname === "/") return null;
+  if (pathname === "/") return null;
 
   return (
     <>
@@ -97,7 +97,7 @@ export default function SiteHeader() {
       </button>
       <header className="site-header">
         <div className="site-header-inner">
-          <Link href="/home" className="logo" aria-label="SHAWN GAME STUDIO 首頁">
+          <Link href="/" className="logo" aria-label="SHAWN GAME STUDIO 首頁">
             <Image
               src="/sgs-logo.png"
               alt="SHAWN GAME STUDIO"
@@ -111,7 +111,7 @@ export default function SiteHeader() {
           className={`nav${menuOpen ? " nav-open" : ""}`}
           onClick={() => setMenuOpen(false)}
         >
-          <Link href="/home" className="nav-home-link">
+          <Link href="/" className="nav-home-link">
             <NavIcon>
               <path d="M4 11l8-7 8 7" />
               <path d="M6 9.5V20h12V9.5" />

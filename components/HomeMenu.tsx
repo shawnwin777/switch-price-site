@@ -8,12 +8,12 @@ import { InstallHint, useInstallApp } from "./InstallAppButton";
 import CoverImage from "./CoverImage";
 import type { ShortsVideo } from "@/lib/youtube-shorts";
 
-/** /home 首頁斜切抽屜選單（2026-11-23 shawn 定；順序 2026-12-04 shawn 定）。
+/** 首頁斜切抽屜選單（2026-11-23 shawn 定；順序 2026-12-04 shawn 定）。
  *  左邊是斜切品牌板（SGS logo＋標語），右邊是六個選單，順序：
  *  今天玩什麼？ → /gacha（第一格，遊戲扭蛋＋查價；滑過去／點按展開
  *  抽屜預覽：最新 4 支 YT Shorts 2x2，點縮圖站內 lightbox 播放，
  *  點選單本身直接進 /gacha）、SWITCH → /switch-price、PC GAMES → /deals、
- *  GAMING CONSOLE → /console、會員登入 → /login?next=/home（第五格，
+ *  GAMING CONSOLE → /console、會員登入 → /login?next=/（第五格，
  *  關於我正上方；首頁不顯示上方導覽列，登入入口在這裡，點了直接進
  *  登入頁、不開抽屜，2026-11-25 shawn：抽屜裡的「前往登入」不好按）、
  *  關於我 → /about（第六格，2026-11-26 從展開面板拉出來獨立成頁，
@@ -157,7 +157,7 @@ const MENU: {
   },
   {
     key: "login",
-    href: "/login?next=/home",
+    href: "/login?next=/",
     title: "會員登入",
     sub: "登入會員 · 收藏遊戲、同步已購買",
     icon: (

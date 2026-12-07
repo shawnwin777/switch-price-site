@@ -38,7 +38,7 @@ import LimitedTimeFreeSection, {
   type LimitedTimeFreeCardItem,
 } from "@/components/LimitedTimeFreeSection";
 
-// Switch 比價牆（2026-11-23 從 / 搬到 /switch-price；/ 導向 /home）。
+// Switch 比價牆（2026-11-23 從 / 搬到 /switch-price；/ 是首頁）。
 // 資料頁面用 force-dynamic：建置時不呼叫 Supabase，
 // Supabase 專案不存在時也能 npm run build 通過。
 // 快取在資料層（lib/cached-data.ts，公開資料快取 1 小時），

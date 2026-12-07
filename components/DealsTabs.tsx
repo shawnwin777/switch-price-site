@@ -3,7 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import type { DealsCarouselItem } from "@/lib/deals-carousel";
-import { isNewRelease } from "@/lib/deals-carousel";
+import type {
+  DealsTabKey,
+  DealsTabPage,
+  FreeFilter,
+  KindFilter,
+} from "@/lib/deals-page-data";
 import { pageWindow } from "@/lib/pagination";
 import DealCard from "./DealCard";
 import MembershipServiceSection from "./MembershipTabs";
@@ -11,7 +16,7 @@ import MembershipServiceSection from "./MembershipTabs";
 /** 每頁顯示款數（shawn 定：一次只呈現 30 款，900 款剛好 30 頁）。 */
 const PAGE_SIZE = 30;
 
-type TabKey = "free" | "steam" | "xbox" | "gamepass" | "ea" | "ubisoft" | "fanatical" | "epic" | "gog";
+type TabKey = DealsTabKey;
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: "free", label: "免費遊戲" },
@@ -24,6 +29,14 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: "epic", label: "EPIC" },
   { key: "gog", label: "GOG" },
 ];
+
+const EMPTY_TAB_PAGE: DealsTabPage = {
+  items: [],
+  total: 0,
+  kindCounts: { all: 0, game: 0, dlc: 0 },
+  newCount: 0,
+  hasNewData: false,
+};
 
 /** /deals 分頁框：同一頁上方四個分頁，點了不跳頁（同路由，只更新
  *  ?tab=／?page=，見下方 URL 同步），當下就切換顯示該平台的遊戲。
@@ -60,51 +73,35 @@ const TABS: { key: TabKey; label: string }[] = [
  *  （美元計價→台幣換算，見 lib/gog-deals.ts，取折扣大→小前 300 款、
  *  原聲帶／美術書已排除）。兩邊都有 releaseDate，所以新上市篩選
  *  會顯示（跟 STEAM／XBOX／Game Pass 一樣）；沒有截止日資料的
- *  （GOG）subLine 留空，跟 Steam 同先例。 */
+ *  （GOG）subLine 留空，跟 Steam 同先例。
+ *  瘦身（2026-12-07 SEO 第二批）：之前全量 ~3000 款一次餵進來，
+ *  初始 HTML 1.4MB；現在頁面只帶初始分頁當頁 30 款，切分頁／翻頁／
+ *  篩選走 /api/deals-page 即時抓（伺服器端分頁＋篩選，見
+ *  lib/deals-page-data.ts；成人過濾也在伺服器端，client 只拿到
+ *  過濾後的結果）。切換時短暫顯示「載入中」，資料走同一份 1 小時快取、
+ *  抓取很快。 */
 export default function DealsTabs({
-  freeGames,
-  freeGamesUpcoming,
-  steamFree,
-  steam,
-  steamNew,
+  initialData,
+  counts,
+  newDataTabs,
   steamTotalCount,
   steamFromFallback,
-  xbox,
-  xboxNew,
   xboxTotalCount,
-  gamepass,
   gamepassTotalCount,
-  ea,
-  ubisoft,
-  fanatical,
-  epicDeals,
-  gog,
   initialTab,
   initialPage,
   initialNew,
 }: {
-  freeGames: DealsCarouselItem[];
-  freeGamesUpcoming: DealsCarouselItem[];
-  steamFree: DealsCarouselItem[];
-  steam: DealsCarouselItem[];
-  /** Steam 新上市補充（30 天內上市、未特價的原價遊戲，見
-   *  lib/deals-carousel.ts steamNew；只有新上市模式才併入顯示）。 */
-  steamNew: DealsCarouselItem[];
+  /** server 算好的初始分頁當頁資料（30 款＋篩選款數）。 */
+  initialData: DealsTabPage;
+  /** 各分頁總款數（分頁按鈕上的數字，篩選不影響）。 */
+  counts: Record<TabKey, number>;
+  /** 有上市日資料的分頁（才顯示「新上市」篩選）。 */
+  newDataTabs: TabKey[];
   steamTotalCount: number;
   steamFromFallback: boolean;
-  xbox: DealsCarouselItem[];
-  /** XBOX PC 新上市補充（同上，見 lib/xbox-deals.ts newItems）。 */
-  xboxNew: DealsCarouselItem[];
   xboxTotalCount: number;
-  gamepass: DealsCarouselItem[];
   gamepassTotalCount: number;
-  ea: DealsCarouselItem[];
-  ubisoft: DealsCarouselItem[];
-  fanatical: DealsCarouselItem[];
-  /** Epic 特價（台灣商店、台幣計價，見 lib/epic-deals.ts）。 */
-  epicDeals: DealsCarouselItem[];
-  /** GOG 特價（CheapShark，見 lib/gog-deals.ts）。 */
-  gog: DealsCarouselItem[];
   /** server 從 ?tab=／?page= 讀到的初始分頁／頁碼（無效值已在 page 層濾掉）。 */
   initialTab?: TabKey;
   initialPage?: number;
@@ -131,6 +128,12 @@ export default function DealsTabs({
       ? { [initialTab]: initialPage }
       : {}),
   });
+  // 當前分頁的資料（初始由 server 帶進來，之後走 API 即時抓）。
+  // null＝抓取中（切分頁／翻頁／篩選時短暫顯示「載入中」）。
+  const [tabData, setTabData] = useState<DealsTabPage | null>(initialData);
+  const [loadError, setLoadError] = useState(false);
+  const seqRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
 
   // 免費遊戲領取的分類篩選（全部／PC／DLC），切換時回到第 1 頁
   //  （篩選後總頁數變了，殘留頁碼會超出範圍）。
@@ -138,58 +141,22 @@ export default function DealsTabs({
   //  /console 免費遊戲分頁（見 lib/deals-carousel.ts 分流說明），
   //  /deals 免費區只留 PC 側（freeKinds 含 pc／dlc；跨平台品項仍在
   //  這裡，算進 PC 或 DLC 計數）。
-  const [freeFilter, setFreeFilter] = useState<"all" | "pc" | "dlc">("all");
-  const freeFilterCounts: Record<"all" | "pc" | "dlc", number> = {
-    all: freeGames.length,
-    pc: freeGames.filter((it) => it.freeKinds?.includes("pc")).length,
-    dlc: freeGames.filter((it) => it.freeKinds?.includes("dlc")).length,
-  };
-  const freeFiltered =
-    freeFilter === "all"
-      ? freeGames
-      : freeGames.filter((it) => it.freeKinds?.includes(freeFilter));
+  const [freeFilter, setFreeFilter] = useState<FreeFilter>("all");
 
   // 各特價分頁的本體／DLC 分類篩選（全部／本體／DLC），跟免費區同一套寫法。
   // kind 由各平台 fetcher 在抓取時標記（見 lib/*-deals.ts）；未標記的
   // （舊快取）一律算本體，DLC 只算 kind === "dlc" 者。切換時回到第 1 頁。
-  type KindFilter = "all" | "game" | "dlc";
-  const kindCounts = (
-    items: DealsCarouselItem[]
-  ): Record<KindFilter, number> => ({
-    all: items.length,
-    game: items.filter((it) => it.kind !== "dlc").length,
-    dlc: items.filter((it) => it.kind === "dlc").length,
+  const [kindFilters, setKindFilters] = useState<Record<TabKey, KindFilter>>({
+    free: "all",
+    steam: "all",
+    xbox: "all",
+    gamepass: "all",
+    ea: "all",
+    ubisoft: "all",
+    fanatical: "all",
+    epic: "all",
+    gog: "all",
   });
-  const kindFiltered = (items: DealsCarouselItem[], f: KindFilter) =>
-    f === "all"
-      ? items
-      : f === "dlc"
-        ? items.filter((it) => it.kind === "dlc")
-        : items.filter((it) => it.kind !== "dlc");
-  const [steamFilter, setSteamFilter] = useState<KindFilter>("all");
-  const [xboxFilter, setXboxFilter] = useState<KindFilter>("all");
-  const [gamepassFilter, setGamepassFilter] = useState<KindFilter>("all");
-  const [eaFilter, setEaFilter] = useState<KindFilter>("all");
-  const [ubisoftFilter, setUbisoftFilter] = useState<KindFilter>("all");
-  const [fanaticalFilter, setFanaticalFilter] = useState<KindFilter>("all");
-  const [epicFilter, setEpicFilter] = useState<KindFilter>("all");
-  const [gogFilter, setGogFilter] = useState<KindFilter>("all");
-  const steamFilterCounts = kindCounts(steam);
-  const xboxFilterCounts = kindCounts(xbox);
-  const gamepassFilterCounts = kindCounts(gamepass);
-  const eaFilterCounts = kindCounts(ea);
-  const ubisoftFilterCounts = kindCounts(ubisoft);
-  const fanaticalFilterCounts = kindCounts(fanatical);
-  const epicFilterCounts = kindCounts(epicDeals);
-  const gogFilterCounts = kindCounts(gog);
-  const steamFiltered = kindFiltered(steam, steamFilter);
-  const xboxFiltered = kindFiltered(xbox, xboxFilter);
-  const gamepassFiltered = kindFiltered(gamepass, gamepassFilter);
-  const eaFiltered = kindFiltered(ea, eaFilter);
-  const ubisoftFiltered = kindFiltered(ubisoft, ubisoftFilter);
-  const fanaticalFiltered = kindFiltered(fanatical, fanaticalFilter);
-  const epicFiltered = kindFiltered(epicDeals, epicFilter);
-  const gogFiltered = kindFiltered(gog, gogFilter);
 
   // 「新上市」篩選（2026-12-06，上市日 30 天內含今天，見
   //  lib/deals-carousel.ts isNewRelease）：全頁共用一個開關，跟分類
@@ -202,58 +169,55 @@ export default function DealsTabs({
   //  併入補充清單（steamNew／xboxNew：30 天內上市、未特價的原價遊戲），
   //  切回「全部」時只顯示特價清單（補充清單不出現）。新上市模式依
   //  上市日新→舊排（不是折扣大→小）。
-  /** 特價清單＋新上市補充清單合併（補充品項 key 不重複才併入；
-   *  伺服器端已去重，這裡再防一次）。 */
-  const mergeNew = (base: DealsCarouselItem[], extra: DealsCarouselItem[]) => {
-    const seen = new Set(base.map((it) => it.key));
-    return [...base, ...extra.filter((it) => !seen.has(it.key))];
-  };
-  /** 新上市模式排序：上市日新→舊，同日再按折扣大→小。 */
-  const sortByReleaseDesc = (items: DealsCarouselItem[]) =>
-    [...items].sort(
-      (a, b) =>
-        (b.releaseDate ?? "").localeCompare(a.releaseDate ?? "") ||
-        b.sortKey - a.sortKey
-    );
-  const steamAll = mergeNew(steam, steamNew ?? []);
-  const xboxAll = mergeNew(xbox, xboxNew ?? []);
-  const hasNewData = (key: TabKey) =>
-    key === "steam"
-      ? steamAll.some((it) => it.releaseDate)
-      : key === "xbox"
-        ? xboxAll.some((it) => it.releaseDate)
-        : key === "gamepass"
-          ? gamepass.some((it) => it.releaseDate)
-          : key === "epic"
-            ? epicDeals.some((it) => it.releaseDate)
-            : key === "gog"
-              ? gog.some((it) => it.releaseDate)
-              : false;
   const [newOnly, setNewOnly] = useState(
-    (initialNew ?? false) && hasNewData(initialTab ?? "steam")
+    (initialNew ?? false) && newDataTabs.includes(initialTab ?? "steam")
   );
-  const newCount = (items: DealsCarouselItem[]) =>
-    items.filter((it) => isNewRelease(it.releaseDate)).length;
-  const applyNew = (items: DealsCarouselItem[]) =>
-    newOnly
-      ? sortByReleaseDesc(
-          items.filter((it) => isNewRelease(it.releaseDate))
-        )
-      : items;
-  // 新上市模式：分類篩選後再併補充清單、篩 30 天內、依上市日排；
-  // 全部模式：維持特價清單（補充清單不出現）。
-  const steamVisible = newOnly
-    ? applyNew(kindFiltered(steamAll, steamFilter))
-    : steamFiltered;
-  const xboxVisible = newOnly
-    ? applyNew(kindFiltered(xboxAll, xboxFilter))
-    : xboxFiltered;
-  const gamepassVisible = applyNew(gamepassFiltered);
-  // EPIC／GOG：沒有新上市補充清單（跟 EA／UBISOFT／FANATICAL 一樣，
-  // 新上市模式只篩特價清單裡 30 天內上市者）；兩邊的 releaseDate
-  // 是 fetcher 抓的（Epic GraphQL、GOG CheapShark）。
-  const epicVisible = newOnly ? applyNew(epicFiltered) : epicFiltered;
-  const gogVisible = newOnly ? applyNew(gogFiltered) : gogFiltered;
+
+  // popstate 要讀最新的篩選狀態（useEffect [] 的 closure 會殘留舊值），
+  // 用 ref 同步一份。
+  const liveRef = useRef({ kindFilters, freeFilter, newOnly });
+  useEffect(() => {
+    liveRef.current = { kindFilters, freeFilter, newOnly };
+  });
+
+  /** 抓一分頁的資料（伺服器端分頁＋篩選）。快速連點時只認最後一次
+   *  的回應（seq 守衛＋AbortController），舊回應不蓋掉新畫面。 */
+  const fetchTab = async (
+    tab: TabKey,
+    page: number,
+    kind: KindFilter,
+    newOn: boolean,
+    freeF: FreeFilter
+  ) => {
+    const seq = ++seqRef.current;
+    abortRef.current?.abort();
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    setTabData(null);
+    setLoadError(false);
+    try {
+      const qs = new URLSearchParams({
+        tab,
+        page: String(page),
+        kind,
+        ...(newOn ? { new: "1" } : {}),
+        ...(tab === "free" ? { free: freeF } : {}),
+      });
+      const res = await fetch(`/api/deals-page?${qs}`, {
+        signal: ctrl.signal,
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = (await res.json()) as DealsTabPage;
+      if (seq !== seqRef.current) return;
+      setTabData(json);
+    } catch (e) {
+      if ((e as Error)?.name === "AbortError") return;
+      if (seq !== seqRef.current) return;
+      // 抓取失敗不顯示錯分頁的舊資料：給空清單＋錯誤提示，下次切換重抓。
+      setTabData(EMPTY_TAB_PAGE);
+      setLoadError(true);
+    }
+  };
 
   /** 分頁 URL：?tab= 一定帶，?page= 只有 >1 才帶（第 1 頁保持短網址），
    *  ?new=1 只有新上市篩選開著才帶（可分享連結）。 */
@@ -265,10 +229,11 @@ export default function DealsTabs({
   const switchTab = (key: TabKey) => {
     if (key === active) return;
     setJumpOpen(false);
-    const keepNew = newOnly && hasNewData(key);
+    const keepNew = newOnly && newDataTabs.includes(key);
     if (!keepNew && newOnly) setNewOnly(false);
     setActive(key);
     window.history.pushState(null, "", tabUrl(key, pages[key] ?? 1, keepNew));
+    void fetchTab(key, pages[key] ?? 1, kindFilters[key], keepNew, freeFilter);
   };
 
   // 瀏覽器上一頁／下一頁：URL 變了但元件不重掛，靠 popstate 把
@@ -296,60 +261,60 @@ export default function DealsTabs({
       setJumpOpen(false);
       setActive(tab);
       // 沒有上市日資料的分頁不保留新上市篩選（見 switchTab 同一套邏輯）。
-      setNewOnly(newOn && hasNewData(tab));
+      const keepNew = newOn && newDataTabs.includes(tab);
+      setNewOnly(keepNew);
       setPages((prev) => ({ ...prev, [tab]: page }));
+      void fetchTab(
+        tab,
+        page,
+        liveRef.current.kindFilters[tab],
+        keepNew,
+        liveRef.current.freeFilter
+      );
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const counts: Record<TabKey, number> = {
-    free: freeGames.length + freeGamesUpcoming.length + steamFree.length,
-    steam: steam.length,
-    xbox: xbox.length,
-    gamepass: gamepass.length,
-    ea: ea.length,
-    ubisoft: ubisoft.length,
-    fanatical: fanatical.length,
-    epic: epicDeals.length,
-    gog: gog.length,
-  };
-  /** 免費分頁與各特價分頁的分頁數都以「目前篩選後的清單」為準
-   *  （篩選切換時總頁數跟著變）。 */
-  const visibleCount = (key: TabKey) =>
-    key === "free"
-      ? freeFiltered.length
-      : key === "steam"
-        ? steamVisible.length
-        : key === "xbox"
-          ? xboxVisible.length
-          : key === "gamepass"
-            ? gamepassVisible.length
-            : key === "ea"
-              ? eaFiltered.length
-              : key === "ubisoft"
-                ? ubisoftFiltered.length
-                : key === "fanatical"
-                  ? fanaticalFiltered.length
-                  : key === "epic"
-                    ? epicVisible.length
-                    : key === "gog"
-                      ? gogVisible.length
-                      : counts[key];
-  const totalPages = (key: TabKey) =>
-    Math.max(1, Math.ceil(visibleCount(key) / PAGE_SIZE));
-  const pageItems = (key: TabKey, all: DealsCarouselItem[]) => {
-    const p = Math.min(Math.max(1, pages[key]), totalPages(key));
-    return all.slice((p - 1) * PAGE_SIZE, p * PAGE_SIZE);
-  };
+  /** 當前分頁的總頁數（以篩選後的總款數為準）。 */
+  const totalPagesActive = Math.max(
+    1,
+    Math.ceil((tabData?.total ?? 0) / PAGE_SIZE)
+  );
   const goPage = (key: TabKey, p: number) => {
-    const next = Math.min(Math.max(1, p), totalPages(key));
+    const next = Math.min(Math.max(1, p), totalPagesActive);
     setPages((prev) => ({ ...prev, [key]: next }));
     // 同分頁翻頁用 replace（不污染上一頁紀錄），URL 的 ?page= 跟著變。
     if (key === active) window.history.replaceState(null, "", tabUrl(key, next));
     // 翻頁後捲回分頁區塊頂部，避免留在頁面底部看不到新內容
     // （手機浮動分頁／頁內分頁都在頁面下方，翻頁後不捲回就看不到新頁）。
     tabsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    void fetchTab(key, next, kindFilters[key], newOnly, freeFilter);
+  };
+
+  /** 分類篩選切換（共用）：回到第 1 頁、URL 的 ?page= 清掉、重抓。 */
+  const changeKindFilter = (tab: TabKey, f: KindFilter) => {
+    setKindFilters((prev) => ({ ...prev, [tab]: f }));
+    setPages((prev) => ({ ...prev, [tab]: 1 }));
+    window.history.replaceState(null, "", tabUrl(tab, 1));
+    void fetchTab(tab, 1, f, newOnly, freeFilter);
+  };
+
+  /** 新上市篩選切換：回到第 1 頁、?new=1 進 URL、可分享連結。 */
+  const changeNewOnly = (tab: TabKey, on: boolean) => {
+    setNewOnly(on);
+    setPages((prev) => ({ ...prev, [tab]: 1 }));
+    window.history.replaceState(null, "", tabUrl(tab, 1, on));
+    void fetchTab(tab, 1, kindFilters[tab], on, freeFilter);
+  };
+
+  /** 免費分類篩選切換：回到第 1 頁、URL 的 ?page= 清掉、重抓。 */
+  const changeFreeFilter = (f: FreeFilter) => {
+    setFreeFilter(f);
+    setPages((prev) => ({ ...prev, free: 1 }));
+    window.history.replaceState(null, "", tabUrl("free", 1));
+    void fetchTab("free", 1, kindFilters.free, newOnly, f);
   };
 
   // 浮動分頁的跳頁彈框：點中間「第 X / Y 頁」才打開（跟牆頁同一套做法）。
@@ -360,7 +325,7 @@ export default function DealsTabs({
    *  只有當前分頁超過 1 頁時才出現；免費分頁也分頁（篩選後的清單每頁 30 款）。
    *  桌機隱藏、手機才顯示是 CSS 控制（.pagination-fab，見 globals.css）。 */
   const renderFab = () => {
-    const total = totalPages(active);
+    const total = totalPagesActive;
     if (total <= 1) return null;
     const p = Math.min(Math.max(1, pages[active]), total);
     return (
@@ -430,17 +395,17 @@ export default function DealsTabs({
     );
   };
 
-  const renderPager = (key: TabKey) => {
-    const total = totalPages(key);
+  const renderPager = () => {
+    const total = totalPagesActive;
     if (total <= 1) return null;
-    const p = Math.min(Math.max(1, pages[key]), total);
+    const p = Math.min(Math.max(1, pages[active]), total);
     return (
       <nav className="pagination deals-pager" aria-label="分頁">
         <button
           type="button"
           className="chip"
           disabled={p <= 1}
-          onClick={() => goPage(key, p - 1)}
+          onClick={() => goPage(active, p - 1)}
         >
           ← 上一頁
         </button>
@@ -455,7 +420,7 @@ export default function DealsTabs({
               type="button"
               className={`chip page-num ${n === p ? "active" : ""}`}
               aria-current={n === p ? "page" : undefined}
-              onClick={() => goPage(key, n)}
+              onClick={() => goPage(active, n)}
             >
               {n}
             </button>
@@ -465,7 +430,7 @@ export default function DealsTabs({
           type="button"
           className="chip"
           disabled={p >= total}
-          onClick={() => goPage(key, p + 1)}
+          onClick={() => goPage(active, p + 1)}
         >
           下一頁 →
         </button>
@@ -486,94 +451,89 @@ export default function DealsTabs({
   const renderKindFilter = (
     tab: TabKey,
     filter: KindFilter,
-    setFilter: (f: KindFilter) => void,
-    filterCounts: Record<KindFilter, number>,
     label: string
-  ) => (
-    <div className="deals-filter-row">
-      <h3 className="deals-subhead">分類</h3>
-      <div className="deals-filter-btns" role="group" aria-label={label}>
-        {(
-          [
-            ["all", "全部"],
-            ["game", "本體"],
-            ["dlc", "DLC"],
-          ] as const
-        ).map(([key, lab]) => (
-          <button
-            key={key}
-            type="button"
-            className={`chip ${filter === key ? "active" : ""}`}
-            aria-pressed={filter === key}
-            onClick={() => {
-              setFilter(key);
-              setPages((prev) => ({ ...prev, [tab]: 1 }));
-              window.history.replaceState(null, "", tabUrl(tab, 1));
-            }}
-          >
-            {lab} ({filterCounts[key]})
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-
-  /** 「新上市」篩選列（全部／新上市，附新上市款數；跟分類同一套寫法）。
-   *  只在有上市日資料的分頁顯示（由呼叫端 hasNewData 把關）。切換時回到
-   *  第 1 頁、?new=1 進 URL、可分享連結。
-   *  saleItems＝分類篩選後的特價清單（「全部」的數字）；mergedItems＝
-   *  同分類再併新上市補充清單（「新上市」的數字，含未特價的原價遊戲）。
-   *  2026-12-06 語意修正：新上市跟特價沒關係，有沒有特價都算。 */
-  const renderNewFilter = (
-    tab: TabKey,
-    saleItems: DealsCarouselItem[],
-    mergedItems: DealsCarouselItem[]
-  ) => (
-    <>
+  ) => {
+    // 抓取中不顯示篩選列（款數還是舊分頁的 0，閃一下很醜），只留「載入中」。
+    if (!tabData) return null;
+    const filterCounts = tabData.kindCounts;
+    return (
       <div className="deals-filter-row">
-        <h3 className="deals-subhead">上市</h3>
-        <div className="deals-filter-btns" role="group" aria-label="新上市篩選">
-          <button
-            type="button"
-            className={`chip ${!newOnly ? "active" : ""}`}
-            aria-pressed={!newOnly}
-            onClick={() => {
-              setNewOnly(false);
-              setPages((prev) => ({ ...prev, [tab]: 1 }));
-              window.history.replaceState(null, "", tabUrl(tab, 1, false));
-            }}
-          >
-            全部 ({saleItems.length})
-          </button>
-          <button
-            type="button"
-            className={`chip ${newOnly ? "active" : ""}`}
-            aria-pressed={newOnly}
-            onClick={() => {
-              setNewOnly(true);
-              setPages((prev) => ({ ...prev, [tab]: 1 }));
-              window.history.replaceState(null, "", tabUrl(tab, 1, true));
-            }}
-          >
-            🔥 新上市 ({newCount(mergedItems)})
-          </button>
+        <h3 className="deals-subhead">分類</h3>
+        <div className="deals-filter-btns" role="group" aria-label={label}>
+          {(
+            [
+              ["all", "全部"],
+              ["game", "本體"],
+              ["dlc", "DLC"],
+            ] as const
+          ).map(([key, lab]) => (
+            <button
+              key={key}
+              type="button"
+              className={`chip ${filter === key ? "active" : ""}`}
+              aria-pressed={filter === key}
+              onClick={() => changeKindFilter(tab, key)}
+            >
+              {lab} ({filterCounts[key]})
+            </button>
+          ))}
         </div>
       </div>
-      <p className="muted">
-        新上市＝上市日在最近 30 天內（含今天），有沒有特價都算。
-      </p>
-    </>
+    );
+  };
+
+  /** 「新上市」篩選列（全部／新上市，附新上市款數；跟分類同一套寫法）。
+   *  只在有上市日資料的分頁顯示。切換時回到
+   *  第 1 頁、?new=1 進 URL、可分享連結。
+   *  「全部」的數字＝目前分類篩選後的特價清單款數；
+   *  「新上市」的數字＝同分類再併新上市補充清單後 30 天內上市的款數。
+   *  2026-12-06 語意修正：新上市跟特價沒關係，有沒有特價都算。 */
+  const renderNewFilter = (tab: TabKey) => {
+    // 抓取中不顯示篩選列（見 renderKindFilter 同一套理由）。
+    if (!tabData) return null;
+    const kind = kindFilters[tab];
+    const saleCount = tabData.kindCounts[kind];
+    return (
+      <>
+        <div className="deals-filter-row">
+          <h3 className="deals-subhead">上市</h3>
+          <div className="deals-filter-btns" role="group" aria-label="新上市篩選">
+            <button
+              type="button"
+              className={`chip ${!newOnly ? "active" : ""}`}
+              aria-pressed={!newOnly}
+              onClick={() => changeNewOnly(tab, false)}
+            >
+              全部 ({saleCount})
+            </button>
+            <button
+              type="button"
+              className={`chip ${newOnly ? "active" : ""}`}
+              aria-pressed={newOnly}
+              onClick={() => changeNewOnly(tab, true)}
+            >
+              🔥 新上市 ({tabData?.newCount ?? 0})
+            </button>
+          </div>
+        </div>
+        <p className="muted">
+          新上市＝上市日在最近 30 天內（含今天），有沒有特價都算。
+        </p>
+      </>
+    );
+  };
+
+  /** 載入中／載入失敗的佔位（切分頁／翻頁／篩選抓取時）。 */
+  const renderLoading = () => (
+    <p className="muted">
+      {loadError ? "資料載入失敗，請稍後再試。" : "載入中…"}
+    </p>
   );
 
-  const freePage = pageItems("free", freeFiltered);
-  const steamPage = pageItems("steam", steamVisible);
-  const xboxPage = pageItems("xbox", xboxVisible);
-  const gamepassPage = pageItems("gamepass", gamepassVisible);
-  const eaPage = pageItems("ea", eaFiltered);
-  const ubisoftPage = pageItems("ubisoft", ubisoftFiltered);
-  const fanaticalPage = pageItems("fanatical", fanaticalFiltered);
-  const epicPage = pageItems("epic", epicVisible);
-  const gogPage = pageItems("gog", gogVisible);
+  const pageItems = tabData?.items ?? [];
+  const freeCounts = tabData?.freeCounts ?? { all: 0, pc: 0, dlc: 0 };
+  const freeUpcoming = tabData?.upcoming ?? [];
+  const freeSteamFree = tabData?.steamFree ?? [];
 
   return (
     <div ref={tabsRef} style={{ scrollMarginTop: 64 }}>
@@ -598,10 +558,12 @@ export default function DealsTabs({
         <section className="deals-section" aria-label="免費遊戲">
           {sectionHead(
             "🎮 免費遊戲",
-            `免費領取 ${freeGames.length} 款 · 即將免費 ${freeGamesUpcoming.length} 款 · Steam 限時免費 ${steamFree.length} 款`
+            `免費領取 ${freeCounts.all} 款 · 即將免費 ${freeUpcoming.length} 款 · Steam 限時免費 ${freeSteamFree.length} 款`
           )}
           <div className="deals-section-body">
-            {freeGames.length > 0 ? (
+            {tabData === null ? (
+              renderLoading()
+            ) : freeCounts.all > 0 ? (
               <>
                 <div className="deals-filter-row">
                   <h3 className="deals-subhead">免費遊戲領取</h3>
@@ -622,14 +584,9 @@ export default function DealsTabs({
                         type="button"
                         className={`chip ${freeFilter === key ? "active" : ""}`}
                         aria-pressed={freeFilter === key}
-                        onClick={() => {
-                          setFreeFilter(key);
-                          // 分類切換時回到第 1 頁（篩選後總頁數變了，殘留頁碼會超出範圍），URL 的 ?page= 也清掉。
-                          setPages((prev) => ({ ...prev, free: 1 }));
-                          window.history.replaceState(null, "", tabUrl("free", 1));
-                        }}
+                        onClick={() => changeFreeFilter(key)}
                       >
-                        {label} ({freeFilterCounts[key]})
+                        {label} ({freeCounts[key]})
                       </button>
                     ))}
                   </div>
@@ -638,14 +595,14 @@ export default function DealsTabs({
                   免費領取（Epic／GOG／GamerPower 聚合，點卡片去官方頁面領取；DLC
                   有標註。家機免費遊戲請看 /console 免費遊戲分頁）。
                 </p>
-                {freeFiltered.length > 0 ? (
+                {pageItems.length > 0 ? (
                   <>
                     <div className="deals-grid">
-                      {freePage.map((item) => (
+                      {pageItems.map((item) => (
                         <DealCard key={item.key} item={item} />
                       ))}
                     </div>
-                    {renderPager("free")}
+                    {renderPager()}
                   </>
                 ) : (
                   <p className="muted">
@@ -658,21 +615,21 @@ export default function DealsTabs({
                 目前沒有進行中的免費遊戲領取，下週預告如下。
               </p>
             )}
-            {freeGamesUpcoming.length > 0 && (
+            {freeUpcoming.length > 0 && (
               <>
                 <h3 className="deals-subhead">即將免費</h3>
                 <div className="deals-grid">
-                  {freeGamesUpcoming.map((item) => (
+                  {freeUpcoming.map((item) => (
                     <DealCard key={item.key} item={item} />
                   ))}
                 </div>
               </>
             )}
-            {steamFree.length > 0 && (
+            {freeSteamFree.length > 0 && (
               <>
                 <h3 className="deals-subhead">Steam 限時免費領取</h3>
                 <div className="deals-grid">
-                  {steamFree.map((item) => (
+                  {freeSteamFree.map((item) => (
                     <DealCard key={item.key} item={item} />
                   ))}
                 </div>
@@ -691,7 +648,7 @@ export default function DealsTabs({
         <section className="deals-section" aria-label="STEAM">
           {sectionHead(
             "🔥 STEAM",
-            `折扣大→小 · 前 ${steam.length} 款` +
+            `折扣大→小 · 前 ${counts.steam} 款` +
               (steamTotalCount > 0
                 ? ` · 台灣區特價中 ${steamTotalCount.toLocaleString("zh-Hant-TW")} 款`
                 : "")
@@ -702,39 +659,30 @@ export default function DealsTabs({
           {steamFromFallback && (
             <p className="muted">
               ⚠️ Steam 資料暫時不完整：特價搜尋暫時抓不到，目前 STEAM 只顯示{" "}
-              {steam.length} 款精選（不是完整特價清單）；每小時會重新抓取，
+              {counts.steam} 款精選（不是完整特價清單）；每小時會重新抓取，
               恢復後自動回到完整清單。Epic 免費遊戲與其他分頁不受影響。
             </p>
           )}
-          {renderKindFilter(
-            "steam",
-            steamFilter,
-            setSteamFilter,
-            steamFilterCounts,
-            "STEAM 分類"
-          )}
-          {hasNewData("steam") &&
-            renderNewFilter(
-              "steam",
-              steamFiltered,
-              kindFiltered(steamAll, steamFilter)
-            )}
-          {steamPage.length > 0 ? (
+          {renderKindFilter("steam", kindFilters.steam, "STEAM 分類")}
+          {newDataTabs.includes("steam") && renderNewFilter("steam")}
+          {tabData === null ? (
+            renderLoading()
+          ) : pageItems.length > 0 ? (
             <div className="deals-grid">
-              {steamPage.map((item) => (
+              {pageItems.map((item) => (
                 <DealCard key={item.key} item={item} />
               ))}
             </div>
-          ) : newOnly && steam.length > 0 ? (
+          ) : newOnly && counts.steam > 0 ? (
             <p className="muted">最近 30 天內上市的遊戲目前沒有。</p>
-          ) : steamFilter !== "all" && steam.length > 0 ? (
+          ) : kindFilters.steam !== "all" && counts.steam > 0 ? (
             <p className="muted">這個分類目前沒有項目。</p>
           ) : (
             <p className="muted">
               目前 Steam 台灣區沒有特價資訊，請稍後再試。
             </p>
           )}
-          {renderPager("steam")}
+          {renderPager()}
           {/* 中-6：STEAM 取數範圍附註——白話版：依折扣大→小取前 1500
               （本體 1200＋DLC 300），不是台灣區全部特價
               （程式現況，見 lib/deals-carousel.ts）；總數用 live
@@ -753,40 +701,31 @@ export default function DealsTabs({
         <section className="deals-section" aria-label="XBOX PC">
           {sectionHead(
             "🟢 XBOX PC",
-            `折扣最大的 ${xbox.length} 款` +
+            `折扣最大的 ${counts.xbox} 款` +
               (xboxTotalCount > 0
                 ? ` · 台灣區共 ${xboxTotalCount.toLocaleString("zh-Hant-TW")} 款特價`
                 : "")
           )}
-          {renderKindFilter(
-            "xbox",
-            xboxFilter,
-            setXboxFilter,
-            xboxFilterCounts,
-            "XBOX PC 分類"
-          )}
-          {hasNewData("xbox") &&
-            renderNewFilter(
-              "xbox",
-              xboxFiltered,
-              kindFiltered(xboxAll, xboxFilter)
-            )}
-          {xboxPage.length > 0 ? (
+          {renderKindFilter("xbox", kindFilters.xbox, "XBOX PC 分類")}
+          {newDataTabs.includes("xbox") && renderNewFilter("xbox")}
+          {tabData === null ? (
+            renderLoading()
+          ) : pageItems.length > 0 ? (
             <div className="deals-grid">
-              {xboxPage.map((item) => (
+              {pageItems.map((item) => (
                 <DealCard key={item.key} item={item} />
               ))}
             </div>
-          ) : newOnly && xbox.length > 0 ? (
+          ) : newOnly && counts.xbox > 0 ? (
             <p className="muted">最近 30 天內上市的遊戲目前沒有。</p>
-          ) : xboxFilter !== "all" && xbox.length > 0 ? (
+          ) : kindFilters.xbox !== "all" && counts.xbox > 0 ? (
             <p className="muted">這個分類目前沒有項目。</p>
           ) : (
             <p className="muted">
               目前 Xbox PC 台灣區沒有特價資訊，請稍後再試。
             </p>
           )}
-          {renderPager("xbox")}
+          {renderPager()}
           <p className="muted">
             完整清單請看{" "}
             <a
@@ -804,36 +743,31 @@ export default function DealsTabs({
         <section className="deals-section" aria-label="PC Game Pass">
           {sectionHead(
             "🎮 Game Pass 最近新增（PC）",
-            `本期新增 ${gamepass.length} 款` +
+            `本期新增 ${counts.gamepass} 款` +
               (gamepassTotalCount > 0
                 ? ` · 官方最近新增清單共 ${gamepassTotalCount} 款`
                 : "")
           )}
-          {renderKindFilter(
-            "gamepass",
-            gamepassFilter,
-            setGamepassFilter,
-            gamepassFilterCounts,
-            "PC Game Pass 分類"
-          )}
-          {hasNewData("gamepass") &&
-            renderNewFilter("gamepass", gamepassFiltered, gamepassFiltered)}
-          {gamepassPage.length > 0 ? (
+          {renderKindFilter("gamepass", kindFilters.gamepass, "PC Game Pass 分類")}
+          {newDataTabs.includes("gamepass") && renderNewFilter("gamepass")}
+          {tabData === null ? (
+            renderLoading()
+          ) : pageItems.length > 0 ? (
             <div className="deals-grid">
-              {gamepassPage.map((item) => (
+              {pageItems.map((item) => (
                 <DealCard key={item.key} item={item} />
               ))}
             </div>
-          ) : newOnly && gamepass.length > 0 ? (
+          ) : newOnly && counts.gamepass > 0 ? (
             <p className="muted">最近 30 天內上市的新進遊戲目前沒有。</p>
-          ) : gamepassFilter !== "all" && gamepass.length > 0 ? (
+          ) : kindFilters.gamepass !== "all" && counts.gamepass > 0 ? (
             <p className="muted">這個分類目前沒有項目。</p>
           ) : (
             <p className="muted">
               目前 Game Pass PC 沒有最近新增的資訊，請稍後再試。
             </p>
           )}
-          {renderPager("gamepass")}
+          {renderPager()}
           <p className="muted">
             完整目錄請看{" "}
             <a
@@ -852,29 +786,25 @@ export default function DealsTabs({
         <section className="deals-section" aria-label="EA">
           {sectionHead(
             "🟠 EA",
-            `折扣大→小 · 特價中 ${ea.length} 款`
+            `折扣大→小 · 特價中 ${counts.ea} 款`
           )}
-          {renderKindFilter(
-            "ea",
-            eaFilter,
-            setEaFilter,
-            eaFilterCounts,
-            "EA 分類"
-          )}
-          {eaPage.length > 0 ? (
+          {renderKindFilter("ea", kindFilters.ea, "EA 分類")}
+          {tabData === null ? (
+            renderLoading()
+          ) : pageItems.length > 0 ? (
             <div className="deals-grid">
-              {eaPage.map((item) => (
+              {pageItems.map((item) => (
                 <DealCard key={item.key} item={item} />
               ))}
             </div>
-          ) : eaFilter !== "all" && ea.length > 0 ? (
+          ) : kindFilters.ea !== "all" && counts.ea > 0 ? (
             <p className="muted">這個分類目前沒有項目。</p>
           ) : (
             <p className="muted">
               目前 EA 美國商店沒有特價資訊，請稍後再試。
             </p>
           )}
-          {renderPager("ea")}
+          {renderPager()}
           <p className="muted">
             EA 特價為美元計價（EA 美國商店）。完整清單請看{" "}
             <a
@@ -892,29 +822,25 @@ export default function DealsTabs({
         <section className="deals-section" aria-label="UBISOFT">
           {sectionHead(
             "🟣 UBISOFT",
-            `折扣大→小 · 特價頁前 ${ubisoft.length} 款`
+            `折扣大→小 · 特價頁前 ${counts.ubisoft} 款`
           )}
-          {renderKindFilter(
-            "ubisoft",
-            ubisoftFilter,
-            setUbisoftFilter,
-            ubisoftFilterCounts,
-            "UBISOFT 分類"
-          )}
-          {ubisoftPage.length > 0 ? (
+          {renderKindFilter("ubisoft", kindFilters.ubisoft, "UBISOFT 分類")}
+          {tabData === null ? (
+            renderLoading()
+          ) : pageItems.length > 0 ? (
             <div className="deals-grid">
-              {ubisoftPage.map((item) => (
+              {pageItems.map((item) => (
                 <DealCard key={item.key} item={item} />
               ))}
             </div>
-          ) : ubisoftFilter !== "all" && ubisoft.length > 0 ? (
+          ) : kindFilters.ubisoft !== "all" && counts.ubisoft > 0 ? (
             <p className="muted">這個分類目前沒有項目。</p>
           ) : (
             <p className="muted">
               目前 Ubisoft 美國商店沒有特價資訊，請稍後再試。
             </p>
           )}
-          {renderPager("ubisoft")}
+          {renderPager()}
           <p className="muted">
             Ubisoft 特價為美元計價（Ubisoft 美國商店）；目前只列特價頁前 36
             款。完整清單請看{" "}
@@ -933,29 +859,25 @@ export default function DealsTabs({
         <section className="deals-section" aria-label="FANATICAL">
           {sectionHead(
             "💎 FANATICAL",
-            `折扣大→小 · 特價中 ${fanatical.length} 款`
+            `折扣大→小 · 特價中 ${counts.fanatical} 款`
           )}
-          {renderKindFilter(
-            "fanatical",
-            fanaticalFilter,
-            setFanaticalFilter,
-            fanaticalFilterCounts,
-            "FANATICAL 分類"
-          )}
-          {fanaticalPage.length > 0 ? (
+          {renderKindFilter("fanatical", kindFilters.fanatical, "FANATICAL 分類")}
+          {tabData === null ? (
+            renderLoading()
+          ) : pageItems.length > 0 ? (
             <div className="deals-grid">
-              {fanaticalPage.map((item) => (
+              {pageItems.map((item) => (
                 <DealCard key={item.key} item={item} />
               ))}
             </div>
-          ) : fanaticalFilter !== "all" && fanatical.length > 0 ? (
+          ) : kindFilters.fanatical !== "all" && counts.fanatical > 0 ? (
             <p className="muted">這個分類目前沒有項目。</p>
           ) : (
             <p className="muted">
               目前 Fanatical 沒有特價資訊，請稍後再試。
             </p>
           )}
-          {renderPager("fanatical")}
+          {renderPager()}
           <p className="muted">
             Fanatical 特價為美元計價（美國商店）；官方授權序號商，賣
             Steam／Epic／GOG 序號。完整清單請看{" "}
@@ -974,33 +896,28 @@ export default function DealsTabs({
         <section className="deals-section" aria-label="EPIC">
           {sectionHead(
             "🟡 EPIC",
-            `折扣大→小 · 特價中 ${epicDeals.length} 款`
+            `折扣大→小 · 特價中 ${counts.epic} 款`
           )}
-          {renderKindFilter(
-            "epic",
-            epicFilter,
-            setEpicFilter,
-            epicFilterCounts,
-            "EPIC 分類"
-          )}
-          {hasNewData("epic") &&
-            renderNewFilter("epic", epicFiltered, epicFiltered)}
-          {epicPage.length > 0 ? (
+          {renderKindFilter("epic", kindFilters.epic, "EPIC 分類")}
+          {newDataTabs.includes("epic") && renderNewFilter("epic")}
+          {tabData === null ? (
+            renderLoading()
+          ) : pageItems.length > 0 ? (
             <div className="deals-grid">
-              {epicPage.map((item) => (
+              {pageItems.map((item) => (
                 <DealCard key={item.key} item={item} />
               ))}
             </div>
-          ) : newOnly && epicDeals.length > 0 ? (
+          ) : newOnly && counts.epic > 0 ? (
             <p className="muted">最近 30 天內上市的遊戲目前沒有。</p>
-          ) : epicFilter !== "all" && epicDeals.length > 0 ? (
+          ) : kindFilters.epic !== "all" && counts.epic > 0 ? (
             <p className="muted">這個分類目前沒有項目。</p>
           ) : (
             <p className="muted">
               目前 Epic 台灣商店沒有特價資訊，請稍後再試。
             </p>
           )}
-          {renderPager("epic")}
+          {renderPager()}
           <p className="muted">
             Epic 特價為台幣計價（Epic 台灣商店）。完整清單請看{" "}
             <a
@@ -1018,33 +935,28 @@ export default function DealsTabs({
         <section className="deals-section" aria-label="GOG">
           {sectionHead(
             "🟣 GOG",
-            `折扣大→小 · 特價中 ${gog.length} 款`
+            `折扣大→小 · 特價中 ${counts.gog} 款`
           )}
-          {renderKindFilter(
-            "gog",
-            gogFilter,
-            setGogFilter,
-            gogFilterCounts,
-            "GOG 分類"
-          )}
-          {hasNewData("gog") &&
-            renderNewFilter("gog", gogFiltered, gogFiltered)}
-          {gogPage.length > 0 ? (
+          {renderKindFilter("gog", kindFilters.gog, "GOG 分類")}
+          {newDataTabs.includes("gog") && renderNewFilter("gog")}
+          {tabData === null ? (
+            renderLoading()
+          ) : pageItems.length > 0 ? (
             <div className="deals-grid">
-              {gogPage.map((item) => (
+              {pageItems.map((item) => (
                 <DealCard key={item.key} item={item} />
               ))}
             </div>
-          ) : newOnly && gog.length > 0 ? (
+          ) : newOnly && counts.gog > 0 ? (
             <p className="muted">最近 30 天內上市的遊戲目前沒有。</p>
-          ) : gogFilter !== "all" && gog.length > 0 ? (
+          ) : kindFilters.gog !== "all" && counts.gog > 0 ? (
             <p className="muted">這個分類目前沒有項目。</p>
           ) : (
             <p className="muted">
               目前 GOG 沒有特價資訊，請稍後再試。
             </p>
           )}
-          {renderPager("gog")}
+          {renderPager()}
           <p className="muted">
             GOG 特價為美元計價（GOG 全球商店無地區鎖、DRM-free，台灣可買；
             價格已換算台幣）。完整清單請看{" "}

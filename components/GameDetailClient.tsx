@@ -63,12 +63,12 @@ export default function GameDetailClient({
     setCollectionsCount((c) => c + (next ? 1 : -1));
   }, []);
 
-  // 返回上一頁；沒有上一頁紀錄（例如直接開連結進來）時導向 /home。
+  // 返回上一頁；沒有上一頁紀錄（例如直接開連結進來）時導向 /。
   function goBack() {
     if (typeof window !== "undefined" && window.history.length > 1) {
       router.back();
     } else {
-      router.push("/home");
+      router.push("/");
     }
   }
 
