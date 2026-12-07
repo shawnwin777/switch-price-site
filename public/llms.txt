@@ -1,0 +1,32 @@
+# Shawn Game Studio
+
+> Switch 跨區比價、PC 與家機特價、歷史低價查詢。價格取自各官方商店公開資料，僅供參考，實際價格以商店頁面為準。本站為非官方網站，與任天堂、索尼互動娛樂、微軟、Valve、Epic Games、EA、Ubisoft、Fanatical、GamerPower、GOG 無關，亦未經其授權或認可。
+
+## 主要頁面
+
+- [首頁](https://shawn-game-studio.vercel.app/home)：今日特價、免費遊戲、新上市、熱門遊戲。
+- [Switch 跨區比價牆](https://shawn-game-studio.vercel.app/switch-price)：任天堂 Switch 遊戲 35 國跨區比價，可依平台、類型、人數、語言（繁體／簡體中文）篩選。
+- [PC 特價](https://shawn-game-studio.vercel.app/deals)：Steam、Epic、GOG、EA、Ubisoft、Fanatical 特價，含免費遊戲分頁。
+- [家機特價](https://shawn-game-studio.vercel.app/console)：PlayStation、Xbox、Game Pass 特價。
+- [新上市遊戲](https://shawn-game-studio.vercel.app/new-releases)：30 天內上市的遊戲，不論有無特價。
+- [熱門遊戲](https://shawn-game-studio.vercel.app/bestsellers)：美國 eShop 暢銷榜前 48 名。
+- [歷史低價](https://shawn-game-studio.vercel.app/historical-low)：正在接近歷史低價的遊戲。
+- [即將上市](https://shawn-game-studio.vercel.app/upcoming)：即將發售的遊戲。
+- [排行榜](https://shawn-game-studio.vercel.app/ranking)：最多人收藏的遊戲。
+- [扭蛋](https://shawn-game-studio.vercel.app/gacha)：隨機推薦一款遊戲。
+- [NSO 會員遊戲](https://shawn-game-studio.vercel.app/nso)：Nintendo Switch Online 經典遊戲庫。
+- [台灣限定](https://shawn-game-studio.vercel.app/taiwan)：台灣 eShop 相關整理。
+- [搜尋](https://shawn-game-studio.vercel.app/search)：跨平台遊戲搜尋。
+
+## 遊戲頁面
+
+- 每款遊戲有專屬頁面，網址格式為 `https://shawn-game-studio.vercel.app/games/<slug>`，例如 `https://shawn-game-studio.vercel.app/games/superliminal`。
+- 遊戲頁包含：35 國價格比較、台灣售價、折扣與特價截止日、歷史低價、支援語言與人數、相關遊戲與 DLC、預告片。
+- 遊戲資料來源：任天堂官方商店（台灣、日本、香港、美國、歐洲）、Steam、PlayStation Store、Xbox 商店、Epic Games Store、GOG、EA、Ubisoft、Fanatical。
+
+## 資料說明
+
+- 價格以台幣（TWD）顯示為主，匯率以當天 08:00 台北時間快照為準；NSO 比價頁匯率為即時抓取（每小時快取）。
+- 遊戲牆預設顯示全部 35 個國家；各國價格可能因匯率與商店定價而異。
+- 免費遊戲僅列台灣可領取者（或序號領取）；成人內容需登入並勾選才顯示。
+- 網站不販售遊戲，不提供下載；購買請至各官方商店。

@@ -1,10 +1,16 @@
 import { notFound } from "next/navigation";
+import type { Metadata } from "next";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { createSupabaseAdminClient } from "@/lib/supabase-admin";
-import { getComments, overlayMyGameFlags } from "@/lib/data";
+import {
+  cheapestPrice,
+  getComments,
+  isPriceOnSale,
+  overlayMyGameFlags,
+} from "@/lib/data";
 import { getCachedGamePublic } from "@/lib/cached-data";
 import { fetchRelatedGames } from "@/lib/related-games";
 import {
@@ -56,6 +62,90 @@ async function findSimilarGames(
 }
 
 export const dynamic = "force-dynamic";
+
+// 詳情頁專屬 metadata（2026-12-07 SEO 第一批，虎皮健檢 Critical 2）：
+// 之前每頁 title 都是「Shawn Game Studio」，Google 眼中數千頁長一樣。
+// 現在每頁 title 帶遊戲名＋台灣價／特價，description 帶台幣價與折數，
+// og:image 用遊戲封面，canonical 指自己。只動 <head>，頁面可見內容不變。
+// 抓不到遊戲或查詢失敗時回 {}，沿用 layout 的全站預設，不讓頁面炸掉。
+export async function generateMetadata({
+  params,
+}: {
+  params: { slug: string };
+}): Promise<Metadata> {
+  let game: Awaited<ReturnType<typeof getCachedGamePublic>>;
+  try {
+    game = await getCachedGamePublic(params.slug);
+  } catch {
+    return {};
+  }
+  if (!game) return {};
+  const name = game.title_zh || game.title_en || params.slug;
+  const platform = game.platform ?? "Switch";
+  // 價格優先台灣價（本站主力客群），沒有台灣價才用最低價。
+  const twPrice =
+    game.prices.find((p) => p.country === "TW" && p.price_twd != null) ??
+    null;
+  const price = twPrice ?? cheapestPrice(game.prices);
+  const priceTwd = price?.price_twd ?? null;
+  const onSale = price ? isPriceOnSale(price) : false;
+  const discount = price?.discount_pct ?? 0;
+  const fmt = (n: number) => n.toLocaleString("en-US");
+  const siteSuffix = "｜Shawn Game Studio";
+  let title: string;
+  if (priceTwd === 0) {
+    title = `${name} ${platform} 免費${siteSuffix}`;
+  } else if (priceTwd != null && onSale && discount > 0) {
+    title = `${name} ${platform} 特價 NT$${fmt(priceTwd)}（-${discount}%）${siteSuffix}`;
+  } else if (priceTwd != null) {
+    title = `${name} ${platform} NT$${fmt(priceTwd)}${siteSuffix}`;
+  } else {
+    title = `${name} ${platform}${siteSuffix}`;
+  }
+  const saleEnd =
+    onSale && price?.sale_end
+      ? new Date(price.sale_end).toLocaleDateString("zh-TW", {
+          timeZone: "Asia/Taipei",
+        })
+      : null;
+  let description: string;
+  if (twPrice && priceTwd != null) {
+    if (onSale && discount > 0 && saleEnd) {
+      const original =
+        twPrice.regular_raw != null && twPrice.regular_raw > priceTwd
+          ? `（原價 NT$${fmt(twPrice.regular_raw)}，-${discount}%）`
+          : `（-${discount}%）`;
+      description = `《${name}》${platform} 台灣特價 NT$${fmt(priceTwd)}${original}，特價至 ${saleEnd}。Shawn Game Studio 跨區比價，查 35 國價格與歷史低價。`;
+    } else {
+      description = `《${name}》${platform} 台灣售價 NT$${fmt(priceTwd)}。Shawn Game Studio 跨區比價，查 35 國價格與歷史低價。`;
+    }
+  } else if (priceTwd != null) {
+    description = `《${name}》${platform} 最低 NT$${fmt(priceTwd)}（${price?.country ?? ""}）。Shawn Game Studio 跨區比價，查 35 國價格與歷史低價。`;
+  } else {
+    description = `《${name}》${platform} 遊戲資訊、跨區比價與歷史低價。Shawn Game Studio。`;
+  }
+  const cover =
+    game.cover_url && game.cover_url.startsWith("http")
+      ? game.cover_url
+      : "https://shawn-game-studio.vercel.app/og-image.png";
+  return {
+    title,
+    description,
+    alternates: { canonical: `/games/${params.slug}` },
+    openGraph: {
+      title,
+      description,
+      images: [{ url: cover, alt: name }],
+      type: "website",
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description,
+      images: [cover],
+    },
+  };
+}
 
 // 封鎖名單（service-role 讀 comment_blocks；表還沒建時回空集合、
 // 頁面不 500；migration 跑完後自動生效）。
