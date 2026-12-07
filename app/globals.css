@@ -3672,3 +3672,37 @@ table.price-table {
     flex-basis: 200px;
   }
 }
+
+/* ---------- 摺疊手機（Fold／Flip／三摺疊） ----------
+ *  2026-12-07：實測 280–800px 無橫向溢出，問題集中在極窄寬度（≤360px，
+ *  Fold 外螢幕 320–360、Flip／三摺疊摺起約 360）與底部分頁。
+ *  700–800px（Fold 內螢幕／三摺疊展開）實測版面正常，不另加規則。
+ *  只補 ≤360px，361–760px 維持原本的三欄（shawn 2026-11-23 定）。 */
+@media (max-width: 360px) {
+  /* 遊戲牆／特價卡：三欄 → 兩欄。320px 時三欄卡片只有約 90px 寬，
+   *  標題要折 6–8 行、價格也折行；兩欄約 140px，可讀性好很多。
+   *  （.game-grid：牆面／gacha；.deals-grid：/deals／/console。） */
+  .game-grid,
+  .deals-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* 底部分頁：三顆按鈕收小，280px 也能排一排，不折成三行。 */
+  .pagination {
+    gap: 6px;
+  }
+
+  .pagination .btn {
+    font-size: 13px;
+    min-height: 40px;
+    padding: 8px 10px;
+  }
+
+  .pagination .page-num {
+    min-width: 30px;
+  }
+
+  .pagination .page-num.active {
+    min-height: 40px;
+  }
+}
