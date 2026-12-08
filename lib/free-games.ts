@@ -6,7 +6,15 @@ import type {
 import { isSaleEndingSoon, saleEndLabel } from "./format";
 
 /** 免費 PC 遊戲清單（/deals 免費遊戲分頁用），網站直接抓、完全自動化。
- *  來源：Epic 官方＋ GamerPower 聚合（Steam、IndieGala、itch.io 等）。
+ *  來源：Epic 官方＋ GamerPower 聚合（Steam、IndieGala、itch.io 等）
+ *  ＋ CheapShark Steam 100% off（2026-12-08 他說加：Steam 限免之前
+ *  抓不到，影片也沒發過半次）。CheapShark 是免 key API，storeID=1
+ *  （Steam）＋ upperPrice=0，只回 salePrice 0.00 的品項；再過濾
+ *  normalPrice > 0，排除永久免費（F2P）的遊戲，只留限時 100% off。
+ *  限制：CheapShark 不給截止日，Steam 限免卡片沒有「免費領取至」，
+ *  sortKey 設最大（排在有截止日的後面）；DLC 無法分辨（CheapShark
+ *  不標是不是 DLC），不特別標。Steam 預設台灣可領（全球商店），
+ *  極少數地區鎖定無法逐一驗證。
  *  GOG 目前無進行中限時免費，GamerPower 也會收 GOG 的贈送，所以
  *  GOG 經由 GamerPower 覆蓋；GOG 目錄直接掃描太貴（425 頁），目前不做。
  *  台灣領取規則（2026-12-04 他說的）：台灣不能領的遊戲不要放上，
@@ -34,6 +42,11 @@ const EPIC_FREE_URL_US =
 const EPIC_FREE_URL_TW =
   "https://store-site-backend-static-ipv4.ak.epicgames.com/freeGamesPromotions?locale=en-US&country=TW&allowCountries=TW";
 const GAMERPOWER_URL = "https://www.gamerpower.com/api/giveaways";
+/** CheapShark Steam 限時免費：storeID=1（Steam）、upperPrice=0、
+ *  onSale=1。實測 2026-12-08：upperPrice=1 有回傳，upperPrice=0
+ *  回 []（當下確實沒有 100% off 的 Steam 遊戲，不是參數錯）。 */
+const CHEAPSHARK_STEAM_FREE_URL =
+  "https://www.cheapshark.com/api/1.0/deals?storeID=1&upperPrice=0&onSale=1&sortBy=Savings&pageSize=60";
 
 const FETCH_TIMEOUT_MS = 15_000;
 
@@ -337,6 +350,55 @@ function parseGamerPower(data: unknown): DealsCarouselItem[] {
   return items;
 }
 
+interface CheapSharkDeal {
+  title?: string;
+  salePrice?: string;
+  normalPrice?: string;
+  steamAppID?: string;
+  thumb?: string;
+}
+
+/** CheapShark Steam 限時免費（2026-12-08 他說加）。
+ *  邏輯（他 2026-12-08 定）：先查 0 元遊戲（upperPrice=0），再看
+ *  有沒有限制時間——normalPrice > 0 就是限時 100% off（特價一定會
+ *  結束）；normalPrice 也是 0 的是永久免費（Apex 那種 F2P），排除。
+ *  CheapShark 不給截止日，卡片不寫截止日，sortKey 設最大（排在有
+ *  截止日的後面）；同一批裡原價高的排前面。 */
+function parseCheapSharkSteamFree(data: unknown): DealsCarouselItem[] {
+  if (!Array.isArray(data)) return [];
+  const withPrice: { item: DealsCarouselItem; normal: number }[] = [];
+  for (const d of data as CheapSharkDeal[]) {
+    const sale = parseFloat(d?.salePrice ?? "");
+    const normal = parseFloat(d?.normalPrice ?? "");
+    // 0 元＋原價 > 0＝限時免費；原價也是 0＝永久免費，排除。
+    if (sale !== 0 || !Number.isFinite(normal) || normal <= 0) continue;
+    if (typeof d?.title !== "string" || !d.title) continue;
+    const appId =
+      typeof d?.steamAppID === "string" && d.steamAppID ? d.steamAppID : "";
+    if (!appId) continue;
+    const image = typeof d?.thumb === "string" && d.thumb ? d.thumb : "";
+    if (!image) continue;
+    withPrice.push({
+      item: {
+        badge: "免費",
+        endingSoon: false,
+        freeKinds: ["pc"],
+        image,
+        key: `free-cheapshark-steam-${appId}`,
+        priceLine: `原價 $${normal.toFixed(2)}`,
+        sortKey: Number.MAX_SAFE_INTEGER,
+        source: "steam",
+        subLine: "Steam 限時免費",
+        title: d.title,
+        url: `https://store.steampowered.com/app/${appId}/`,
+      },
+      normal,
+    });
+  }
+  withPrice.sort((a, b) => b.normal - a.normal);
+  return withPrice.map((x) => x.item);
+}
+
 export interface FreeGamesData {
   current: DealsCarouselItem[];
   upcoming: DealsCarouselItem[];
@@ -350,10 +412,11 @@ export async function fetchFreeGames(): Promise<FreeGamesData> {
     upcoming: [],
     fetchedAt: new Date(nowMs).toISOString(),
   };
-  const [epicUsRes, epicTwRes, gpRes] = await Promise.allSettled([
+  const [epicUsRes, epicTwRes, gpRes, csRes] = await Promise.allSettled([
     fetchJson(EPIC_FREE_URL_US),
     fetchJson(EPIC_FREE_URL_TW),
     fetchJson(GAMERPOWER_URL),
+    fetchJson(CHEAPSHARK_STEAM_FREE_URL),
   ]);
   // TW 店面清單：抓不到時退回不過濾，不讓整區壞掉。
   let twSlugs: Set<string> | null = null;
@@ -394,17 +457,36 @@ export async function fetchFreeGames(): Promise<FreeGamesData> {
   } else {
     console.warn("[free-games] GamerPower API 失敗：", gpRes.reason);
   }
+  let csItems: DealsCarouselItem[] = [];
+  if (csRes.status === "fulfilled") {
+    try {
+      csItems = parseCheapSharkSteamFree(csRes.value);
+    } catch (e) {
+      console.warn("[free-games] CheapShark Steam 免費解析失敗：", e);
+    }
+  } else {
+    console.warn("[free-games] CheapShark Steam 免費 API 失敗：", csRes.reason);
+  }
   // 去重：同一款同時在 Epic 與 GamerPower 出現時只留 Epic 官方那筆；
   // 被台灣過濾丟掉的 Epic 品項，GamerPower 那邊也不要（避免同一款繞回來）。
+  // CheapShark（Steam 商店直連）優先於 GamerPower（序號站）：同一款
+  // 兩邊都有時留 CheapShark 那筆。
   const epicTitles = new Set(
     [...epicCurrent, ...epicUpcoming].map((it) => normTitle(it.title))
   );
-  const dedupedGp = gpItems.filter(
+  const dedupedCs = csItems.filter(
     (it) =>
       !epicTitles.has(normTitle(it.title)) &&
       !droppedTitles.has(normTitle(it.title))
   );
-  const current = [...epicCurrent, ...dedupedGp].sort(
+  const csTitles = new Set(dedupedCs.map((it) => normTitle(it.title)));
+  const dedupedGp = gpItems.filter(
+    (it) =>
+      !epicTitles.has(normTitle(it.title)) &&
+      !csTitles.has(normTitle(it.title)) &&
+      !droppedTitles.has(normTitle(it.title))
+  );
+  const current = [...epicCurrent, ...dedupedCs, ...dedupedGp].sort(
     (a, b) => a.sortKey - b.sortKey
   );
   return { current, upcoming: epicUpcoming, fetchedAt: empty.fetchedAt };
