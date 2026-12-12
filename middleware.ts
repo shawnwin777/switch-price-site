@@ -31,7 +31,20 @@ function getHomeRedirect(pathname: string): string | null {
   return null;
 }
 
+// 掃站爬蟲黑名單（2026-12-12：SemrushBot 12 小時掃 3.2K 次遊戲頁、
+// 佔總請求 84%，把 Fluid CPU 免費額度燒到 91.4%）。命中直接 403，
+// 不渲染、不打 DB/Auth，成本最低。SEO 工具與 AI 訓練爬蟲對本站
+// 沒有價值；Googlebot/Bingbot（搜尋收錄）、oai-searchbot（AI 搜尋
+// 引用）、facebookexternalhit/Discordbot（社群預覽）不在名單內。
+const BLOCKED_BOT_UA =
+  /SemrushBot|AhrefsBot|MJ12bot|DotBot|BLEXBot|DataForSeoBot|serpstatbot|ZoominfoBot|PetalBot|Bytespider|GPTBot|ClaudeBot|CCBot|Amazonbot|meta-externalagent/i;
+
 export async function middleware(request: NextRequest) {
+  // 黑名單爬蟲最先擋，連轉址與 auth 都不跑。
+  const ua = request.headers.get("user-agent") ?? "";
+  if (BLOCKED_BOT_UA.test(ua)) {
+    return new NextResponse("Forbidden", { status: 403 });
+  }
   // 舊首頁網址先 301（不跑 auth，省一次往返）。
   const homeRedirect = getHomeRedirect(request.nextUrl.pathname);
   if (homeRedirect) {
