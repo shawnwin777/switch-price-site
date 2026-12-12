@@ -19,6 +19,7 @@ const STATIC_PAGES: {
 }[] = [
   { path: "/", priority: 1.0, changeFrequency: "daily" },
   { path: "/switch-price", priority: 0.9, changeFrequency: "daily" },
+  { path: "/steam", priority: 0.9, changeFrequency: "daily" },
   { path: "/deals", priority: 0.9, changeFrequency: "daily" },
   { path: "/console", priority: 0.9, changeFrequency: "daily" },
   { path: "/new-releases", priority: 0.8, changeFrequency: "daily" },

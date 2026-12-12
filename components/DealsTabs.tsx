@@ -20,7 +20,6 @@ type TabKey = DealsTabKey;
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: "free", label: "免費遊戲" },
-  { key: "steam", label: "STEAM" },
   { key: "xbox", label: "XBOX PC" },
   { key: "gamepass", label: "PC Game Pass" },
   { key: "ea", label: "EA" },
@@ -84,8 +83,6 @@ export default function DealsTabs({
   initialData,
   counts,
   newDataTabs,
-  steamTotalCount,
-  steamFromFallback,
   xboxTotalCount,
   gamepassTotalCount,
   initialTab,
@@ -98,8 +95,6 @@ export default function DealsTabs({
   counts: Record<TabKey, number>;
   /** 有上市日資料的分頁（才顯示「新上市」篩選）。 */
   newDataTabs: TabKey[];
-  steamTotalCount: number;
-  steamFromFallback: boolean;
   xboxTotalCount: number;
   gamepassTotalCount: number;
   /** server 從 ?tab=／?page= 讀到的初始分頁／頁碼（無效值已在 page 層濾掉）。 */
@@ -113,10 +108,9 @@ export default function DealsTabs({
   // 底部看不到新內容；scrollMarginTop 64 是給 sticky 頁首留的空間。
   const tabsRef = useRef<HTMLDivElement>(null);
   // 預設 Steam（內容最多，特賣會期間第一眼就有 30 款可看）；?tab= 有值時用它。
-  const [active, setActive] = useState<TabKey>(initialTab ?? "steam");
+  const [active, setActive] = useState<TabKey>(initialTab ?? "free");
   const [pages, setPages] = useState<Record<TabKey, number>>({
     free: 1,
-    steam: 1,
     xbox: 1,
     gamepass: 1,
     ea: 1,
@@ -148,7 +142,6 @@ export default function DealsTabs({
   // （舊快取）一律算本體，DLC 只算 kind === "dlc" 者。切換時回到第 1 頁。
   const [kindFilters, setKindFilters] = useState<Record<TabKey, KindFilter>>({
     free: "all",
-    steam: "all",
     xbox: "all",
     gamepass: "all",
     ea: "all",
@@ -170,7 +163,7 @@ export default function DealsTabs({
   //  切回「全部」時只顯示特價清單（補充清單不出現）。新上市模式依
   //  上市日新→舊排（不是折扣大→小）。
   const [newOnly, setNewOnly] = useState(
-    (initialNew ?? false) && newDataTabs.includes(initialTab ?? "steam")
+    (initialNew ?? false) && newDataTabs.includes(initialTab ?? "free")
   );
 
   // popstate 要讀最新的篩選狀態（useEffect [] 的 closure 會殘留舊值），
@@ -245,7 +238,6 @@ export default function DealsTabs({
       const rawTab = params.get("tab");
       const tab: TabKey | null =
         rawTab === "free" ||
-        rawTab === "steam" ||
         rawTab === "xbox" ||
         rawTab === "gamepass" ||
         rawTab === "ea" ||
@@ -627,7 +619,7 @@ export default function DealsTabs({
             )}
             {freeSteamFree.length > 0 && (
               <>
-                <h3 className="deals-subhead">Steam 限時免費領取</h3>
+                <h3 className="deals-subhead">Steam 限時免費領取（<a href="/steam?price=free">在 Steam 特價頁看全部 →</a>）</h3>
                 <div className="deals-grid">
                   {freeSteamFree.map((item) => (
                     <DealCard key={item.key} item={item} />
@@ -641,59 +633,6 @@ export default function DealsTabs({
               </p>
             )}
           </div>
-        </section>
-      )}
-
-      {active === "steam" && (
-        <section className="deals-section" aria-label="STEAM">
-          {sectionHead(
-            "🔥 STEAM",
-            `折扣大→小 · 前 ${counts.steam} 款` +
-              (steamTotalCount > 0
-                ? ` · 台灣區特價中 ${steamTotalCount.toLocaleString("zh-Hant-TW")} 款`
-                : "")
-          )}
-          {/* 高-1：Steam 顯示 specials 備援（只有 10 款精選）時，在 STEAM
-              分頁內顯示「資料暫時不完整」提示（頁面層分頁框上方另有一份，
-              切換分頁後仍顯示的那份就是這裡；見 app/deals/page.tsx）。 */}
-          {steamFromFallback && (
-            <p className="muted">
-              ⚠️ Steam 資料暫時不完整：特價搜尋暫時抓不到，目前 STEAM 只顯示{" "}
-              {counts.steam} 款精選（不是完整特價清單）；每小時會重新抓取，
-              恢復後自動回到完整清單。Epic 免費遊戲與其他分頁不受影響。
-            </p>
-          )}
-          {renderKindFilter("steam", kindFilters.steam, "STEAM 分類")}
-          {newDataTabs.includes("steam") && renderNewFilter("steam")}
-          {tabData === null ? (
-            renderLoading()
-          ) : pageItems.length > 0 ? (
-            <div className="deals-grid">
-              {pageItems.map((item) => (
-                <DealCard key={item.key} item={item} />
-              ))}
-            </div>
-          ) : newOnly && counts.steam > 0 ? (
-            <p className="muted">最近 30 天內上市的遊戲目前沒有。</p>
-          ) : kindFilters.steam !== "all" && counts.steam > 0 ? (
-            <p className="muted">這個分類目前沒有項目。</p>
-          ) : (
-            <p className="muted">
-              目前 Steam 台灣區沒有特價資訊，請稍後再試。
-            </p>
-          )}
-          {renderPager()}
-          {/* 中-6：STEAM 取數範圍附註——白話版：依折扣大→小取前 1500
-              （本體 1200＋DLC 300），不是台灣區全部特價
-              （程式現況，見 lib/deals-carousel.ts）；總數用 live
-              steamTotalCount。 */}
-          <p className="muted">
-            STEAM 是以折扣大到小，取前 1500 款（本體前 1200＋DLC 前 300），不是台灣區全部
-            {steamTotalCount > 0
-              ? ` ${steamTotalCount.toLocaleString("zh-Hant-TW")} 款`
-              : "約 20,529 款"}
-            特價。
-          </p>
         </section>
       )}
 

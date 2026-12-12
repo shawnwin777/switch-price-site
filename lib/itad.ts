@@ -155,3 +155,135 @@ export async function fetchUbisoftDiscounts(
     return empty;
   }
 }
+
+// ---- Steam 台灣區歷史低價（2026-12-12 /steam 獨立頁）----
+// exact appid 對應：POST /lookup/id/shop/61/v1（61=Steam）body ["app/<appid>"]
+// → ITAD game UUID；再 POST /games/prices/v3?country=TW&shops=61 取台灣區
+// Steam deal 與 historyLow。只有同時滿足下列條件才認史低，寧可漏、不要貼錯：
+//  1) exact appid lookup 成功（不用標題 fuzzy match）；
+//  2) deal shop 是 Steam（id 61）、currency 是 TWD；
+//  3) ITAD 現價跟站上 Steam 台幣現價吻合（誤差 <= max(NT$1, 1%)），
+//     避免版本／bundle 誤配；
+//  4) historyLow 金額幣別也是 TWD。
+// 任一不符／無 key／429／逾時都回空，頁面不顯示史低標籤、不硬湊。
+
+export interface SteamHistoryLowInput {
+  appid: number;
+  finalPriceTwd: number;
+}
+export interface SteamHistoryLow {
+  historyLowTwd: number;
+  status: "new-low" | "tie-low" | null;
+}
+
+const STEAM_SHOP_ID = 61;
+
+interface ItadPriceGame {
+  id: string;
+  deals?: ItadDeal[];
+  historyLow?: unknown;
+}
+
+function amountOf(v: unknown): { amount: number; currency: string } | null {
+  if (!v || typeof v !== "object") return null;
+  const o = v as Record<string, unknown>;
+  if (typeof o.amount === "number" && typeof o.currency === "string") {
+    return { amount: o.amount, currency: o.currency };
+  }
+  return null;
+}
+
+/** historyLow 形狀容錯：v3 可能在 game 層級 historyLow.all.{amount,currency}
+ *  或直接 historyLow.{amount,currency}，兩種都認，幣別必須 TWD。 */
+function parseHistoryLowTwd(raw: unknown): number | null {
+  if (!raw || typeof raw !== "object") return null;
+  const o = raw as Record<string, unknown>;
+  const candidates = [o.all, o, (o as { price?: unknown }).price];
+  for (const c of candidates) {
+    const a = amountOf(c);
+    if (a && a.currency === "TWD" && a.amount >= 0) return a.amount;
+  }
+  return null;
+}
+
+export async function fetchSteamHistoryLows(
+  items: SteamHistoryLowInput[]
+): Promise<Map<number, SteamHistoryLow>> {
+  const out = new Map<number, SteamHistoryLow>();
+  const key = process.env.ITAD_API_KEY?.trim();
+  if (!key) return out;
+  const paid = items.filter(
+    (it) => it.appid > 0 && typeof it.finalPriceTwd === "number" && it.finalPriceTwd >= 0
+  );
+  if (paid.length === 0) return out;
+  try {
+    // 1) exact appid → ITAD UUID（分批 200）。
+    const uuidByAppid = new Map<number, string>();
+    for (let i = 0; i < paid.length; i += 200) {
+      const batch = paid.slice(i, i + 200);
+      const res = await fetch(
+        `${ITAD_BASE}/lookup/id/shop/${STEAM_SHOP_ID}/v1?key=${encodeURIComponent(key)}`,
+        {
+          method: "POST",
+          headers: { Accept: "application/json", "Content-Type": "application/json" },
+          body: JSON.stringify(batch.map((it) => `app/${it.appid}`)),
+          signal: AbortSignal.timeout(PRICES_TIMEOUT_MS),
+        }
+      );
+      if (!res.ok) throw new Error(`ITAD lookup HTTP ${res.status}`);
+      const data = (await res.json()) as Record<string, string | null>;
+      for (const it of batch) {
+        const uuid = data?.[`app/${it.appid}`];
+        if (typeof uuid === "string" && uuid) uuidByAppid.set(it.appid, uuid);
+      }
+    }
+    if (uuidByAppid.size === 0) return out;
+    // 2) 台灣區 Steam 價格＋史低（分批 200）。
+    const gameByUuid = new Map<string, ItadPriceGame>();
+    const uuids = [...new Set(uuidByAppid.values())];
+    for (let i = 0; i < uuids.length; i += 200) {
+      const batch = uuids.slice(i, i + 200);
+      const res = await fetch(
+        `${ITAD_BASE}/games/prices/v3?country=TW&shops=${STEAM_SHOP_ID}&key=${encodeURIComponent(key)}`,
+        {
+          method: "POST",
+          headers: { Accept: "application/json", "Content-Type": "application/json" },
+          body: JSON.stringify(batch),
+          signal: AbortSignal.timeout(PRICES_TIMEOUT_MS),
+        }
+      );
+      if (!res.ok) throw new Error(`ITAD prices TW HTTP ${res.status}`);
+      const data = (await res.json()) as ItadPriceGame[];
+      if (Array.isArray(data)) {
+        for (const g of data) if (g?.id) gameByUuid.set(g.id, g);
+      }
+    }
+    // 3) 逐款驗證幣別＋現價吻合，才標史低狀態。
+    for (const it of paid) {
+      const uuid = uuidByAppid.get(it.appid);
+      const game = uuid ? gameByUuid.get(uuid) : undefined;
+      if (!game) continue;
+      const deal = (game.deals ?? []).find(
+        (d) => d.shop?.id === STEAM_SHOP_ID
+      );
+      const price = deal?.price;
+      if (!price || price.currency !== "TWD" || typeof price.amount !== "number")
+        continue;
+      const tol = Math.max(1, it.finalPriceTwd * 0.01);
+      if (Math.abs(price.amount - it.finalPriceTwd) > tol) continue;
+      const low = parseHistoryLowTwd(game.historyLow);
+      if (low == null) continue;
+      const status =
+        it.finalPriceTwd < low - 1
+          ? "new-low"
+          : Math.abs(it.finalPriceTwd - low) <= 1
+            ? "tie-low"
+            : null;
+      out.set(it.appid, { historyLowTwd: low, status });
+    }
+    return out;
+  } catch (e) {
+    console.warn("[itad] Steam 史低查詢失敗（不顯示史低標籤）：", e);
+    return out;
+  }
+}

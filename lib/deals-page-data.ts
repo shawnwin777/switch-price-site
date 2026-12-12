@@ -26,7 +26,6 @@ import type { XboxPcDealsData } from "./xbox-deals";
 
 export type DealsTabKey =
   | "free"
-  | "steam"
   | "xbox"
   | "gamepass"
   | "ea"
@@ -170,7 +169,6 @@ export function getDealsTabCounts(
       data.freeGames.length +
       data.freeGamesUpcoming.length +
       data.steamFree.length,
-    steam: data.steam.length,
     xbox: data.xbox.length,
     gamepass: data.gamepass.length,
     ea: data.ea.length,
@@ -187,11 +185,6 @@ export function getDealsNewDataTabs(
   data: DealsPageDataFiltered
 ): DealsTabKey[] {
   const out: DealsTabKey[] = [];
-  if (
-    data.steam.some((it) => it.releaseDate) ||
-    data.steamNew.some((it) => it.releaseDate)
-  )
-    out.push("steam");
   if (
     data.xbox.some((it) => it.releaseDate) ||
     data.xboxNew.some((it) => it.releaseDate)
@@ -292,21 +285,6 @@ export function getDealsTabPage(
       freeCounts,
       upcoming: data.freeGamesUpcoming,
       steamFree: data.steamFree,
-    };
-  }
-
-  if (tab === "steam") {
-    const steamAll = mergeNew(data.steam, data.steamNew);
-    const hasNewData = steamAll.some((it) => it.releaseDate);
-    const visible = newOnly
-      ? applyNew(kindFiltered(steamAll, kind))
-      : kindFiltered(data.steam, kind);
-    return {
-      items: slice(visible),
-      total: visible.length,
-      kindCounts: kindCounts(data.steam),
-      newCount: newCount(kindFiltered(steamAll, kind)),
-      hasNewData,
     };
   }
 

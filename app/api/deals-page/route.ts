@@ -13,7 +13,7 @@ import {
 // 初始 HTML 從 1.4MB 降到 30 款。資料走同一份 1 小時快取，
 // 成人過濾跟頁面層同一套（loadDealsPageData 內 getAdultState＋
 // filterPornItems，伺服器端執行；client 只拿到過濾後的結果）。
-// 參數：tab（必填，9 個分頁之一）、page（預設 1）、kind
+// 參數：tab（必填，8 個分頁之一；Steam 已拉出獨立頁，查 /api/steam-deals）、page（預設 1）、kind
 // （all|game|dlc，預設 all）、new（1＝新上市篩選）、free
 // （all|pc|dlc，免費分頁分類，預設 all）。
 // robots.txt 已擋 /api/，不會被爬蟲收錄。
@@ -21,7 +21,6 @@ export const dynamic = "force-dynamic";
 
 const TABS: DealsTabKey[] = [
   "free",
-  "steam",
   "xbox",
   "gamepass",
   "ea",

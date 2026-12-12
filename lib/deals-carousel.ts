@@ -6,6 +6,7 @@ import { fetchGogDeals } from "./gog-deals";
 import { decodeEntities } from "./html-entities";
 import { fetchUbisoftDeals } from "./ubisoft-deals";
 import { fetchUsdToTwd } from "./fx";
+import { genreKeysFromTagIds, parseReviewTooltip, type PlayerModes } from "./steam-core.mjs";
 
 // ============================================================================
 // Steam 特價＋Epic 免費遊戲（/deals 獨立頁面）：伺服器端抓取（不需金鑰）。
@@ -136,6 +137,31 @@ export interface DealsCarouselItem {
   isNewReleaseOnly?: boolean;
   /** 排序鍵：Steam 折扣大→小；Epic 進行中（依截止日近→遠）在前、下週預告在後。 */
   sortKey: number;
+  // ---- Steam 結構化欄位（2026-12-12 /steam 獨立頁；其他平台不填）----
+  /** Steam appid（數字，exact 對應 metadata／ITAD 史低用）。 */
+  appid?: number | null;
+  discountPct?: number | null;
+  originalPriceTwd?: number | null;
+  finalPriceTwd?: number | null;
+  /** 限時免費：原價 >0、現價 0 的付費遊戲（排除永久免費／F2P）。 */
+  isLimitedFree?: boolean;
+  /** 特價／限時免費截止日 ISO（GetItems discount_end_date 或備援 expiration；未知不填）。 */
+  saleEndsAt?: string | null;
+  /** 站上類型 key（lib/steam-core.mjs STEAM_GENRES，熱門順序）。 */
+  genreKeys?: string[];
+  playerModes?: PlayerModes | null;
+  categoryIds?: number[];
+  hasTraditionalChinese?: boolean;
+  hasSimplifiedChinese?: boolean;
+  /** 語言 metadata 是否已知（未知不能算「不支持中文」）。 */
+  languageKnown?: boolean;
+  reviewLabel?: string | null;
+  reviewPositivePct?: number | null;
+  reviewTotal?: number | null;
+  /** ITAD 台灣區史低（台幣）與狀態；未驗證／對不到不填。 */
+  historyLowTwd?: number | null;
+  historyLowStatus?: "new-low" | "tie-low" | null;
+  metadataUpdatedAt?: string | null;
 }
 
 export interface DealsPageData {
@@ -417,6 +443,17 @@ function parseSteam(data: unknown): DealsCarouselItem[] {
         priceLine,
         subLine: expiration ? `特價至 ${expiration}` : null,
         sortKey: it.discount_percent ?? 0,
+        appid: it.id,
+        discountPct: it.discount_percent ?? 0,
+        originalPriceTwd:
+          typeof it.original_price === "number" ? Math.round(it.original_price / 100) : null,
+        finalPriceTwd:
+          typeof it.final_price === "number" ? Math.round(it.final_price / 100) : null,
+        isLimitedFree: isFree,
+        saleEndsAt:
+          typeof it.discount_expiration === "number" && it.discount_expiration > 0
+            ? new Date(it.discount_expiration * 1000).toISOString()
+            : null,
       };
     });
   return items;
@@ -450,10 +487,11 @@ function parseSteamSearchPage(
   const items: DealsCarouselItem[] = [];
   if (!html) return items;
   const rowRe =
-    /<a href="https:\/\/store\.steampowered\.com\/app\/(\d+)\/[^"]*"[^>]*class="search_result_row[^"]*"[^>]*>([\s\S]*?)<\/a>/g;
+    /<a href="https:\/\/store\.steampowered\.com\/app\/(\d+)\/[^"]*"([^>]*)class="search_result_row[^"]*"[^>]*>([\s\S]*?)<\/a>/g;
   for (const m of html.matchAll(rowRe)) {
     const appId = Number(m[1]);
-    const body = m[2] ?? "";
+    const attrs = m[2] ?? "";
+    const body = m[3] ?? "";
     if (!Number.isFinite(appId) || appId <= 0) continue;
     const titleM = /<span class="title">([\s\S]*?)<\/span>/.exec(body);
     const title = titleM ? decodeEntities(titleM[1].trim()) : "";
@@ -505,6 +543,16 @@ function parseSteamSearchPage(
     // 解析不到就不填，該品項不參與新上市篩選（見 parseSteamReleaseDate）。
     const relM = /search_released[^>]*>([\s\S]*?)</.exec(body);
     const releaseDate = parseSteamReleaseDate(relM?.[1]);
+    // 類型 tag 與評論摘要直接在搜尋列上（data-ds-tagids／review tooltip），
+    // 初始 coverage 不用等 appdetails；評論 tooltip 是語言子集，
+    // 之後由 GetItems 全語言摘要覆蓋（見 lib/steam-metadata.ts）。
+    const tagM = /data-ds-tagids="\[([\d,]*)\]"/.exec(attrs);
+    const tagIds = tagM
+      ? tagM[1].split(",").map(Number).filter((n) => Number.isFinite(n) && n > 0)
+      : [];
+    const genreKeys = genreKeysFromTagIds(tagIds);
+    const reviewM = /search_review_summary[^>]*data-tooltip-html="([^"]*)"/.exec(body);
+    const review = parseReviewTooltip(reviewM?.[1]);
     items.push({
       source: "steam",
       key: `steam-${appId}`,
@@ -517,6 +565,20 @@ function parseSteamSearchPage(
       // 搜尋結果沒有特價截止日。
       subLine: null,
       sortKey: discount,
+      appid: appId,
+      discountPct: discount,
+      originalPriceTwd: original,
+      finalPriceTwd: final,
+      isLimitedFree: isFree,
+      saleEndsAt: null,
+      ...(genreKeys.length ? { genreKeys } : {}),
+      ...(review
+        ? {
+            reviewLabel: review.label,
+            reviewPositivePct: review.percentPositive,
+            reviewTotal: review.total,
+          }
+        : {}),
       ...(releaseDate ? { releaseDate } : {}),
       ...(isNewOnly ? { isNewReleaseOnly: true as const } : {}),
     });
@@ -701,18 +763,29 @@ async function fetchSteamSearchTop(): Promise<{
     }
     return out;
   };
-  const [gamePages, dlcPages, freeByPrice] = await Promise.all([
+  const [gamePages, dlcPages, freeGameByPrice, freeDlcByPrice] = await Promise.all([
     runBatched(
       starts.map((start) => () => fetchSteamSearchPage(start, 100, "_ASC", 998))
     ),
     runBatched(
       starts.map((start) => () => fetchSteamSearchPage(start, 100, "_ASC", 21))
     ),
-    fetchSteamSearchPage(0, 100, "Price_ASC").catch(() => ({
-      items: [],
+    // 限時免費分本體／DLC 各抓一頁，kind 才標得對（/steam 免費篩選要用）。
+    fetchSteamSearchPage(0, 100, "Price_ASC", 998).catch(() => ({
+      items: [] as DealsCarouselItem[],
+      totalCount: 0,
+    })),
+    fetchSteamSearchPage(0, 100, "Price_ASC", 21).catch(() => ({
+      items: [] as DealsCarouselItem[],
       totalCount: 0,
     })),
   ]);
+  const freeByPrice = {
+    items: [
+      ...freeGameByPrice.items.map((it) => ({ ...it, kind: "game" as const })),
+      ...freeDlcByPrice.items.map((it) => ({ ...it, kind: "dlc" as const })),
+    ],
+  };
   const fulfilled = (
     pages: PromiseSettledResult<{ items: DealsCarouselItem[]; totalCount: number }>[]
   ) =>

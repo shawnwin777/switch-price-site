@@ -905,9 +905,9 @@ a.home-about-donate-btn:hover {
 .home-menu-list {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
   justify-content: flex-start;
-  padding-top: 168px;
+  padding-top: 96px;
   position: relative;
 }
 
@@ -933,8 +933,8 @@ a.home-about-donate-btn:hover {
   cursor: pointer;
   display: flex;
   font: inherit;
-  gap: 16px;
-  padding: 15px 18px;
+  gap: 14px;
+  padding: 11px 16px;
   text-align: left;
   text-decoration: none;
   transition: border-color 0.15s ease, transform 0.15s ease;
@@ -955,8 +955,8 @@ a.home-about-donate-btn:hover {
 .home-menu-icon {
   color: var(--cyan);
   flex: none;
-  height: 44px;
-  width: 44px;
+  height: 38px;
+  width: 38px;
 }
 
 .home-menu-icon svg {
@@ -1791,8 +1791,8 @@ a.home-about-donate-btn:hover {
   color: #fff;
   cursor: pointer;
   font-size: 18px;
-  height: 44px;
-  width: 44px;
+  height: 38px;
+  width: 38px;
 }
 
 .gallery-stage {
@@ -3234,8 +3234,8 @@ table.price-table {
 .gacha-line-icon {
   color: #06c755;
   flex: none;
-  height: 44px;
-  width: 44px;
+  height: 38px;
+  width: 38px;
 }
 
 .gacha-line-icon svg {
@@ -3705,4 +3705,41 @@ table.price-table {
   .pagination .page-num.active {
     min-height: 40px;
   }
+}
+
+/* ---------- /steam 獨立頁（2026-12-12） ---------- */
+.steam-search { margin: 16px 0 10px; }
+.steam-search-label { display: block; font-weight: 800; margin-bottom: 6px; }
+.steam-search-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.steam-search-row input[type="search"] {
+  background: var(--bg-2); border: 1px solid var(--line); border-radius: 999px;
+  color: var(--text); flex: 1 1 260px; font: inherit; min-height: 44px;
+  padding: 10px 16px;
+}
+.steam-search-row input[type="search"]:focus { border-color: var(--cyan); outline: none; }
+.steam-quick { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 4px; }
+.steam-quick .chip { min-height: 40px; }
+.steam-quick-free { border-color: #ffd800; color: #ffd800; font-weight: 800; }
+.steam-quick-free.active { background: rgba(255, 216, 0, 0.18); }
+.steam-toolbar {
+  align-items: center; display: flex; flex-wrap: wrap; gap: 8px 12px;
+  justify-content: space-between; margin: 12px 0 2px;
+}
+.steam-total { font-weight: 800; margin: 0; }
+.steam-toolbar-btns { display: flex; gap: 8px; }
+.steam-filters { margin-bottom: 14px; }
+.steam-filter-note { font-size: 13px; line-height: 1.7; }
+.steam-empty { margin: 24px 0; }
+.steam-entry a { font-weight: 800; }
+.deals-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.deals-tag {
+  border: 1px solid var(--line); border-radius: 999px; color: var(--muted);
+  font-size: 11px; line-height: 1.5; padding: 0 7px; white-space: nowrap;
+}
+.deals-review { color: var(--muted); font-size: 12px; line-height: 1.45; }
+.deals-history-low { color: #ffd800; font-size: 12px; font-weight: 800; }
+@media (max-width: 760px) {
+  .steam-search-row input[type="search"] { flex-basis: 100%; }
+  .deals-tag { font-size: 10px; padding: 0 5px; }
+  .deals-review, .deals-history-low { font-size: 11px; }
 }

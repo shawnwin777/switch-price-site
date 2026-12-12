@@ -161,7 +161,7 @@ export const getCachedDealsPage = unstable_cache(
     }
     return data;
   },
-  ["deals-page-v27"],
+  ["deals-page-v28"],
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["deals-page"] }
 );
 
@@ -188,7 +188,7 @@ export const getCachedSteamNew = unstable_cache(
     }
     return data;
   },
-  ["steam-new-v2"],
+  ["steam-new-v3"],
   { revalidate: 3 * 3600, tags: ["steam-new"] }
 );
 

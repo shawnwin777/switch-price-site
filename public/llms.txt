@@ -6,7 +6,8 @@
 
 - [首頁](https://shawn-game-studio.vercel.app/)：今日特價、免費遊戲、新上市、熱門遊戲。
 - [Switch 跨區比價牆](https://shawn-game-studio.vercel.app/switch-price)：任天堂 Switch 遊戲 35 國跨區比價，可依平台、類型、人數、語言（繁體／簡體中文）篩選。
-- [PC 特價](https://shawn-game-studio.vercel.app/deals)：Steam、Epic、GOG、EA、Ubisoft、Fanatical 特價，含免費遊戲分頁。
+- [Steam 特價](https://shawn-game-studio.vercel.app/steam)：台灣區 Steam 特價，可搜尋並依遊戲類別、單人／多人／合作、繁體中文、折扣、價格、好評與歷史低價篩選，含限時免費。
+- [更多PC特價](https://shawn-game-studio.vercel.app/deals)：Steam 以外的 PC 平台特價（免費遊戲、Xbox PC、PC Game Pass、EA、Ubisoft、Fanatical、Epic、GOG）。
 - [家機特價](https://shawn-game-studio.vercel.app/console)：PlayStation、Xbox、Game Pass 特價。
 - [新上市遊戲](https://shawn-game-studio.vercel.app/new-releases)：30 天內上市的遊戲，不論有無特價。
 - [熱門遊戲](https://shawn-game-studio.vercel.app/bestsellers)：美國 eShop 暢銷榜前 48 名。

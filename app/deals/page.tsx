@@ -11,11 +11,14 @@ import AdultToggle from "@/components/AdultToggle";
 import DealsTabs from "@/components/DealsTabs";
 import BackButton from "@/components/BackButton";
 import BackToTop from "@/components/BackToTop";
+import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
 export const metadata = {
-  title: "PC遊戲特價（台灣）｜Shawn Game Studio",
+  title: "更多PC特價（台灣）｜Shawn Game Studio",
+  description:
+    "Steam 以外的 PC 平台特價：免費遊戲領取、Xbox PC、PC Game Pass、EA、Ubisoft、Fanatical、Epic、GOG，每小時更新。Steam 特價請看 Steam 獨立頁。",
 };
 
 /** PC 遊戲特價完整清單頁（只做台灣區）。
@@ -65,9 +68,17 @@ export default async function DealsPage({
   // ?new=1 決定初始新上市篩選（2026-12-06，只有有上市日資料的分頁才生效，
   //  沒資料的分頁會自動關掉，見 components/DealsTabs.tsx）。
   const rawTab = searchParams.tab;
+  // Steam 已拉出獨立頁 /steam（2026-12-12）：舊連結 redirect 過去，
+  // 保留 page／new 等可對應參數。
+  if (rawTab === "steam") {
+    const qs = new URLSearchParams();
+    if (searchParams.page && searchParams.page !== "1")
+      qs.set("page", searchParams.page);
+    if (searchParams.new === "1") qs.set("new", "1");
+    redirect(qs.toString() ? `/steam?${qs}` : "/steam");
+  }
   const initialTab: DealsTabKey =
     rawTab === "free" ||
-    rawTab === "steam" ||
     rawTab === "xbox" ||
     rawTab === "gamepass" ||
     rawTab === "ea" ||
@@ -76,7 +87,7 @@ export default async function DealsPage({
     rawTab === "epic" ||
     rawTab === "gog"
       ? rawTab
-      : "steam";
+      : "free";
   const initialPage = Math.max(
     1,
     parseInt(searchParams.page ?? "1", 10) || 1
@@ -99,14 +110,19 @@ export default async function DealsPage({
       <BackButton />
       <BackToTop />
       <h1 className="page-title">
-        🎮 PC遊戲<span>特價</span>
+        🎮 更多PC<span>特價</span>
       </h1>
       <p className="muted">
-        台灣區 Steam 特價、免費遊戲領取（Epic／GOG／GamerPower）、Xbox PC
-        特價、Game Pass 最近新增，以及 EA、Ubisoft、Fanatical（美國商店、
-        美元計價）、Epic（台灣商店、台幣計價）、GOG（美元計價、已換算台幣）
-        特價完整清單，每小時更新一次。
+        Steam 以外的 PC 平台特價：免費遊戲領取（Epic／GOG／GamerPower）、
+        Xbox PC 特價、PC Game Pass 最近新增，以及 EA、Ubisoft、Fanatical
+        （美國商店、美元計價）、Epic（台灣商店、台幣計價）、GOG
+        （美元計價、已換算台幣）特價完整清單，每小時更新一次。
         只列台灣區——跨區帳號可能被鎖，這裡不做跨區切換。
+      </p>
+      <p className="steam-entry">
+        <a href="/steam">
+          🔥 Steam 特價獨立頁：搜尋、遊戲類別、繁體中文、好評與限時免費篩選 →
+        </a>
       </p>
       <p className="muted">
         資料更新：
@@ -115,31 +131,10 @@ export default async function DealsPage({
       <div className="filter-row">
         <AdultToggle showAdult={data.showAdult} isLoggedIn={data.isLoggedIn} />
       </div>
-      {/* 高-1：Steam 顯示的是 specials 備援（只有 10 款精選）時，在 STEAM
-          分頁上方顯示「資料暫時不完整」提示（STEAM 是預設分頁，進頁就看得到；
-          分頁框內的文案在 components/DealsTabs.tsx，不在本檔範圍）。
-          中-6：STEAM 取數範圍附註——白話版：依折扣大→小取前 1500（本體 1200＋DLC 300），
-          不是台灣區全部特價（程式現況，見 lib/deals-carousel.ts）。 */}
-      {data.steamFromFallback && (
-        <p className="muted">
-          ⚠️ Steam 資料暫時不完整：特價搜尋暫時抓不到，目前 STEAM 只顯示{" "}
-          {counts.steam} 款精選（不是完整特價清單）；每小時會重新抓取，
-          恢復後自動回到完整清單。Epic 免費遊戲與其他分頁不受影響。
-        </p>
-      )}
-      <p className="muted">
-        STEAM 是以折扣大到小，取前 1500 款（本體前 1200＋DLC 前 300），不是台灣區全部
-        {data.steamTotalCount > 0
-          ? ` ${data.steamTotalCount.toLocaleString("zh-Hant-TW")} 款`
-          : "約 20,529 款"}
-        特價。
-      </p>
       <DealsTabs
         initialData={initialData}
         counts={counts}
         newDataTabs={newDataTabs}
-        steamTotalCount={data.steamTotalCount}
-        steamFromFallback={data.steamFromFallback}
         xboxTotalCount={data.xboxTotalCount}
         gamepassTotalCount={data.gamepassTotalCount}
         initialTab={initialTab}

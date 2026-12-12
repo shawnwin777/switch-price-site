@@ -138,13 +138,22 @@ export default function SiteHeader() {
             </NavIcon>
             Switch 比價
           </Link>
+          <Link href="/steam">
+            <NavIcon>
+              <circle cx="12" cy="12" r="9" />
+              <circle cx="15.5" cy="8.5" r="2.5" />
+              <path d="M13.8 10.2 5 16" />
+              <circle cx="5" cy="16.5" r="1.6" />
+            </NavIcon>
+            Steam特價
+          </Link>
           <Link href="/deals">
             <NavIcon>
               <rect x="3" y="4" width="18" height="12" rx="2" />
               <path d="M9 20h6" />
               <path d="M12 16v4" />
             </NavIcon>
-            PC遊戲特價
+            更多PC特價
           </Link>
           <Link href="/console">
             <NavIcon>

@@ -113,19 +113,29 @@ async function fetchSwitchPreviews(): Promise<HomePreviewItem[]> {
     });
 }
 
+async function fetchSteamPreviews(): Promise<HomePreviewItem[]> {
+  const deals = await withTimeout(getCachedDealsPage(), 12000);
+  return filterPornItems(deals?.steam ?? [], true)
+    .slice(0, PREVIEW_COUNT)
+    .map((i) => fromDeal(i, "Steam"));
+}
+
 async function fetchPcPreviews(): Promise<HomePreviewItem[]> {
   const [deals, xboxPc] = await Promise.all([
     withTimeout(getCachedDealsPage(), 12000),
     withTimeout(getCachedXboxPcDeals(), 12000),
   ]);
-  // 首頁預覽永遠不顯示色情遊戲（2026-12-04）。
-  const steam = filterPornItems(deals?.steam ?? [], true)
-    .slice(0, 3)
-    .map((i) => fromDeal(i, "Steam"));
+  // 更多PC特價預覽不混 Steam（2026-12-12 Steam 拉出獨立頁）：
+  // Xbox PC 3 款＋Epic／GOG／免費遊戲補滿。
   const xbox = filterPornItems(xboxPc?.items ?? [], true)
     .slice(0, 3)
     .map((i) => fromDeal(i, "Xbox PC"));
-  return [...steam, ...xbox];
+  const others = [
+    ...filterPornItems(deals?.epicDeals ?? [], true).slice(0, 2).map((i) => fromDeal(i, "Epic")),
+    ...filterPornItems(deals?.gog ?? [], true).slice(0, 1).map((i) => fromDeal(i, "GOG")),
+    ...filterPornItems(deals?.freeGames ?? [], true).slice(0, 2).map((i) => fromDeal(i, "免費遊戲")),
+  ];
+  return [...xbox, ...others].slice(0, PREVIEW_COUNT);
 }
 
 async function fetchConsolePreviews(): Promise<HomePreviewItem[]> {
@@ -152,14 +162,16 @@ async function fetchGachaShorts(): Promise<ShortsVideo[]> {
 }
 
 export default async function HomeLandingPage() {
-  const [switchItems, pcItems, consoleItems, gachaShorts] = await Promise.all([
+  const [switchItems, steamItems, pcItems, consoleItems, gachaShorts] = await Promise.all([
     fetchSwitchPreviews(),
+    fetchSteamPreviews(),
     fetchPcPreviews(),
     fetchConsolePreviews(),
     fetchGachaShorts(),
   ]);
   const previews: HomePreviews = {
     switch: switchItems,
+    steam: steamItems,
     pc: pcItems,
     console: consoleItems,
     gachaShorts,

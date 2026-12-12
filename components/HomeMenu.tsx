@@ -47,6 +47,7 @@ export interface HomePreviewItem {
 
 export interface HomePreviews {
   switch: HomePreviewItem[];
+  steam: HomePreviewItem[];
   pc: HomePreviewItem[];
   console: HomePreviewItem[];
   /** 今天玩什麼？預覽：最新 4 支 YT Shorts（抓不到時為空陣列，顯示佔位）。 */
@@ -57,7 +58,7 @@ export interface HomePreviews {
  *  跟手機版導覽列的「app」小框按鈕共用同一套邏輯，見
  *  components/InstallAppButton.tsx 的 useInstallApp）。 */
 
-type MenuKey = "login" | "switch" | "pc" | "console" | "gacha" | "about";
+type MenuKey = "login" | "switch" | "steam" | "pc" | "console" | "gacha" | "about";
 
 /** 關抽屜前的停頓（毫秒）：滑鼠離開選單／預覽區後先等一下，
  *  避免在兩個區域之間移動時閃爍、也做出「停在那裡」的感覺。 */
@@ -115,10 +116,31 @@ const MENU: {
     ),
   },
   {
+    key: "steam",
+    href: "/steam",
+    title: "STEAM",
+    sub: "Steam 特價 · 類型、語言、評價篩選",
+    icon: (
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <circle cx="12" cy="12" r="9" />
+        <circle cx="15.5" cy="8.5" r="2.5" />
+        <path d="M13.8 10.2 5 16" />
+        <circle cx="5" cy="16.5" r="1.6" />
+      </svg>
+    ),
+  },
+  {
     key: "pc",
     href: "/deals",
     title: "PC GAMES",
-    sub: "PC遊戲特價 · Steam、Xbox PC、Epic 免費遊戲",
+    sub: "更多PC特價 · Xbox PC、Epic、GOG、免費遊戲",
     icon: (
       <svg
         viewBox="0 0 24 24"
@@ -530,7 +552,7 @@ export default function HomeMenu({ previews }: { previews: HomePreviews }) {
   };
 
   const previewItems: HomePreviewItem[] =
-    active === "switch" ? previews.switch : active === "pc" ? previews.pc : active === "console" ? previews.console : [];
+    active === "switch" ? previews.switch : active === "steam" ? previews.steam : active === "pc" ? previews.pc : active === "console" ? previews.console : [];
 
   return (
     <section
