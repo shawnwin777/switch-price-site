@@ -4,15 +4,19 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
-import { createSupabaseAdminClient } from "@/lib/supabase-admin";
 import {
   cheapestPrice,
   getComments,
   isPriceOnSale,
   overlayMyGameFlags,
 } from "@/lib/data";
-import { getCachedGamePublic } from "@/lib/cached-data";
-import { fetchRelatedGames } from "@/lib/related-games";
+import {
+  getCachedBlockedUserIds,
+  getCachedCommentsPublic,
+  getCachedGamePublic,
+  getCachedRelatedGames,
+} from "@/lib/cached-data";
+import { hasSupabaseAuthCookie } from "@/lib/auth-cookie";
 import {
   ADULT_COOKIE_NAME,
   isPornTitle,
@@ -155,23 +159,6 @@ export async function generateMetadata({
   };
 }
 
-// 封鎖名單（service-role 讀 comment_blocks；表還沒建時回空集合、
-// 頁面不 500；migration 跑完後自動生效）。
-async function getBlockedUserIds(): Promise<Set<string>> {
-  try {
-    const admin = createSupabaseAdminClient();
-    const { data, error } = await admin
-      .from("comment_blocks")
-      .select("user_id");
-    if (error || !data) return new Set();
-    return new Set(
-      (data as { user_id: string }[]).map((r) => r.user_id)
-    );
-  } catch {
-    return new Set();
-  }
-}
-
 export default async function GameDetailPage({
   params,
 }: {
@@ -185,10 +172,17 @@ export default async function GameDetailPage({
   // 顯示「資料載入失敗」，不要讓錯誤頁炸掉、也不要誤判成 404
   // （跟 /ranking 頁 try/catch 後顯示「資料準備中」同一套做法；
   // undefined = 載入失敗、null = 真的查無此遊戲）。
-  const [{ data: { user } }, game0, blockedUserIds] = await Promise.all([
-    db.auth.getUser(),
+  // 無 auth cookie＝確定未登入，跳過 getUser() 網路往返
+  //（2026-12-12 CPU 優化；有 cookie 仍照常驗證）。
+  const hasAuthCookie = hasSupabaseAuthCookie(
+    cookies().getAll().map((c) => c.name)
+  );
+  const [user, game0, blockedUserIds] = await Promise.all([
+    hasAuthCookie
+      ? db.auth.getUser().then(({ data }) => data.user)
+      : Promise.resolve(null),
     getCachedGamePublic(params.slug).catch(() => undefined),
-    getBlockedUserIds(),
+    getCachedBlockedUserIds().catch(() => [] as string[]),
   ]);
   const userId = user?.id ?? null;
   if (game0 === undefined) {
@@ -228,16 +222,23 @@ export default async function GameDetailPage({
     isShowAdultCookieValue(cookies().get(ADULT_COOKIE_NAME)?.value)
   );
   // 公開資料走快取；個人狀態（收藏／購買）即時補上。
-  // overlay 與留言沒有依賴關係，平行跑；留言仍每次即時查（不進快取），
-  // 發了留言要立刻看得到。相關內容同樣即時查（不進 getCachedGamePublic
-  // 的 1 小時快取）：表不存在時回空分組、頁面不 500；shawn 跑完
-  // migration＋回填後，相關內容立刻出現，不用等快取過期。
+  // overlay 與留言沒有依賴關係，平行跑。2026-12-12 CPU 優化後：
+  // 已登入者留言即時查（發了立刻看得到），未登入走公開快取；
+  // 相關內容走 1 小時快取（表不存在時回空分組、頁面不 500）。
   const [[game], comments, related] = await Promise.all([
     userId
       ? overlayMyGameFlags(db, [game0], userId)
       : Promise.resolve([game0]),
-    getComments(db, game0.id, userId, blockedUserIds),
-    fetchRelatedGames(db, game0.id, hideAdult),
+    // 未登入（爬蟲／匿名絕大多數）留言走 120 秒公開快取；
+    // 已登入即時查，發留言立刻看得到。相關內容走 1 小時快取，
+    // key 含 hideAdult，成人過濾不共用。
+    userId
+      ? getComments(db, game0.id, userId, new Set(blockedUserIds))
+      : getCachedCommentsPublic(
+          game0.id,
+          [...blockedUserIds].sort().join(",")
+        ),
+    getCachedRelatedGames(game0.id, hideAdult),
   ]);
 
   // JSON-LD（2026-12-07 SEO 第二批）：Product＋Offer，只寫已驗證的事實、

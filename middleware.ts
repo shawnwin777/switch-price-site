@@ -1,6 +1,7 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { supabaseAnonKey, supabaseUrl } from "./lib/supabase-env";
+import { hasSupabaseAuthCookie } from "./lib/auth-cookie";
 import slugRedirects from "./data/slug-redirects.json";
 
 // 被刪遊戲的 301 轉址（2026-12-04 合併 v4：52,068 → 49,294，刪 2,774 列）。
@@ -42,6 +43,15 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(new URL(redirectTarget, request.url), 301);
   }
 
+  // 沒有 auth cookie＝確定未登入（匿名訪客／爬蟲佔絕大多數），
+  // 跳過 getUser() 網路往返（2026-12-12 CPU 優化：middleware 佔
+  // Fluid CPU 23%，主因是每個請求都打 Supabase Auth）。
+  if (
+    !hasSupabaseAuthCookie(request.cookies.getAll().map((c) => c.name))
+  ) {
+    return NextResponse.next({ request });
+  }
+
   const supabaseResponse = NextResponse.next({ request });
 
   const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {
@@ -66,6 +76,6 @@ export async function middleware(request: NextRequest) {
 export const config = {
   matcher: [
     // 全部路徑都跑 session 刷新，排除靜態資源與圖片。
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|txt|xml|json|js|webmanifest)$).*)",
   ],
 };

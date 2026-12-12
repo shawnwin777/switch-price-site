@@ -517,6 +517,64 @@ export const getCachedGamePublic = unstable_cache(
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["game"] }
 );
 
+import { getComments } from "./data";
+import { fetchRelatedGames } from "./related-games";
+import { createSupabaseAdminClient } from "./supabase-admin";
+import type { CommentItem, RelatedGameGroups } from "./types";
+
+/** 詳情頁「相關內容」快取（2026-12-12 CPU 優化）：與使用者無關，
+ *  key 含 gameId＋hideAdult，成人過濾狀態不同絕不共用同一份——
+ *  未授權者永遠只會拿到 hideAdult=true 的版本。1 小時到期，
+ *  價格新鮮度與遊戲頁一致。 */
+export const getCachedRelatedGames = unstable_cache(
+  async (
+    gameId: string,
+    hideAdult: boolean
+  ): Promise<RelatedGameGroups> =>
+    fetchRelatedGames(createPublicClient(), gameId, hideAdult),
+  ["related-games-v1"],
+  { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["game"] }
+);
+
+/** 留言封鎖名單快取（2026-12-12）：原本每個詳情頁請求都用
+ *  service-role 查一次 comment_blocks。名單變動極少，快取 5 分鐘；
+ *  封鎖生效最多延遲 5 分鐘。查詢失敗回空陣列（與原本行為一致），
+ *  但失敗結果不快取（拋錯讓 unstable_cache 不寫入，下次重查）。 */
+export const getCachedBlockedUserIds = unstable_cache(
+  async (): Promise<string[]> => {
+    const admin = createSupabaseAdminClient();
+    const { data, error } = await admin
+      .from("comment_blocks")
+      .select("user_id");
+    if (error) throw error;
+    return ((data as { user_id: string }[] | null) ?? []).map(
+      (r) => r.user_id
+    );
+  },
+  ["comment-blocks-v1"],
+  { revalidate: 300 }
+);
+
+/** 未登入者的留言快取（2026-12-12）：爬蟲／匿名佔詳情頁絕大多數，
+ *  留言原本每請求查 2 次 DB。只快取 userId=null 的公開版本
+ *  （liked_by_me 恆 false、無個人資料），key 含封鎖名單指紋，
+ *  名單一變 key 就變、不會拿到舊過濾結果。TTL 120 秒，匿名者
+ *  看到新留言最多晚 2 分鐘；已登入者仍即時查（發留言立刻看得到）。 */
+export const getCachedCommentsPublic = unstable_cache(
+  async (
+    gameId: string,
+    blockedKey: string
+  ): Promise<CommentItem[]> =>
+    getComments(
+      createPublicClient(),
+      gameId,
+      null,
+      new Set(blockedKey ? blockedKey.split(",") : [])
+    ),
+  ["comments-public-v1"],
+  { revalidate: 120 }
+);
+
 /** 收藏排行 TOP 10（完全公開）。key 換 ranking-v2（2026-11-23）：
  *  on_sale／sale_end 是 getRanking 裡算好才快取的，舊 key 的快取
  *  會把已結束的特價繼續當特價中再錯 1 小時；換 key 立刻重算。

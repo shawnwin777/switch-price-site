@@ -18,11 +18,17 @@
 
 import { cookies } from "next/headers";
 import { createSupabaseServerClient } from "./supabase-server";
+import { hasSupabaseAuthCookie } from "./auth-cookie";
 import { ADULT_COOKIE_NAME, isShowAdultCookieValue } from "./adult-filter";
 
 /** 是否已登入（Supabase Auth session 有效）。任何失敗／無 session
  *  都視為未登入，絕不拋錯、不讓未登入的使用者看到錯誤訊息。 */
 export async function isLoggedIn(): Promise<boolean> {
+  // 無 auth cookie＝確定未登入，跳過 getUser() 網路往返
+  //（2026-12-12 CPU 優化；有 cookie 仍照常驗證，結果不變）。
+  if (!hasSupabaseAuthCookie(cookies().getAll().map((c) => c.name))) {
+    return false;
+  }
   try {
     const supabase = createSupabaseServerClient();
     const { data } = await supabase.auth.getUser();
