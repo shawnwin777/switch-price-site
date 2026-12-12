@@ -1,3 +1,5 @@
+import SiteUpdates from "@/components/SiteUpdates";
+
 export const metadata = {
   title: "關於我｜Shawn Game Studio",
   description:
@@ -166,6 +168,10 @@ export default function AboutPage() {
           請我喝珍奶！
         </a>
       </p>
+
+      <h2 id="updates">🛠️ 更新資訊</h2>
+      <p>網站工作日誌：從開站到現在做過的大更新，都記在這裡。</p>
+      <SiteUpdates />
     </div>
   );
 }

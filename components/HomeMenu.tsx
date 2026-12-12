@@ -6,6 +6,7 @@ import Link from "next/link";
 import { createSupabaseBrowserClient } from "@/lib/supabase-client";
 import { InstallHint, useInstallApp } from "./InstallAppButton";
 import CoverImage from "./CoverImage";
+import SiteUpdates from "./SiteUpdates";
 import type { ShortsVideo } from "@/lib/youtube-shorts";
 
 /** 首頁斜切抽屜選單（2026-11-23 shawn 定；順序 2026-12-04 shawn 定）。
@@ -58,7 +59,15 @@ export interface HomePreviews {
  *  跟手機版導覽列的「app」小框按鈕共用同一套邏輯，見
  *  components/InstallAppButton.tsx 的 useInstallApp）。 */
 
-type MenuKey = "login" | "switch" | "steam" | "pc" | "console" | "gacha" | "about";
+type MenuKey =
+  | "login"
+  | "switch"
+  | "steam"
+  | "pc"
+  | "console"
+  | "gacha"
+  | "about"
+  | "updates";
 
 /** 關抽屜前的停頓（毫秒）：滑鼠離開選單／預覽區後先等一下，
  *  避免在兩個區域之間移動時閃爍、也做出「停在那裡」的感覺。 */
@@ -215,6 +224,28 @@ const MENU: {
       >
         <circle cx="12" cy="8" r="4" />
         <path d="M4 21c1.5-3.5 4.5-5 8-5s6.5 1.5 8 5" />
+      </svg>
+    ),
+  },
+  {
+    // 更新資訊（2026-12-12 shawn 指定放在「關於我」下方、「安裝 App」上方；
+    // 點進 /about#updates 看從開站到現在的大更新，hover 預覽最新幾筆）。
+    key: "updates",
+    href: "/about#updates",
+    title: "更新資訊",
+    sub: "網站工作日誌 · 新功能與大改版都在這",
+    icon: (
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M3 12a9 9 0 1 0 3-6.7" />
+        <path d="M3 4v5h5" />
+        <path d="M12 7v5l3.5 2" />
       </svg>
     ),
   },
@@ -571,6 +602,11 @@ export default function HomeMenu({ previews }: { previews: HomePreviews }) {
         >
           {active === "about" ? (
             <AboutPreview key="about" />
+          ) : active === "updates" ? (
+            <div key="updates" className="home-updates-preview">
+              <p className="home-updates-preview-title">最近工作日誌</p>
+              <SiteUpdates limit={6} />
+            </div>
           ) : active === "gacha" ? (
             <GachaShortsPreview
               key="gacha"
