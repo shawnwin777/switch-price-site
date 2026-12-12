@@ -591,7 +591,11 @@ async function searchFree(
 q: string,
 limit: number
 ): Promise<SearchResultItem[]> {
-const data = await getCachedFreeGames();
+const data = await getCachedFreeGames().catch(() => ({
+    current: [],
+    upcoming: [],
+    fetchedAt: "",
+  }));
 const needle = normalizeTitle(q);
 // q 為空時 match 全過（normalizeTitle("").includes 永遠 true），
 // 所以 platform=free 不帶 q 就是整份免費清單。

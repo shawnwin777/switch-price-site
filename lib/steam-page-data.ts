@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { unstable_cache } from "next/cache";
 import { getAdultState } from "./adult-auth";
 import { filterPornItems } from "./adult-filter";
-import { getCachedDealsPage, getCachedSteamNew } from "./cached-data";
+import { getCachedSteamNew } from "./cached-data";
+import { getSteamSnapshot } from "./steam-snapshot";
 import { taipeiTodayISO, type DealsCarouselItem } from "./deals-carousel";
 import { fetchSteamHistoryLows } from "./itad";
 import {
@@ -64,6 +65,8 @@ export interface SteamPageResult {
   steamFromFallback: boolean;
   coverage: SteamCoverage;
   historyLowAvailable: boolean;
+  snapshotStale: boolean;
+  snapshotWindowStart: string;
   fetchedAt: string;
   showAdult: boolean;
   isLoggedIn: boolean;
@@ -130,21 +133,20 @@ async function loadHistoryLows(items: DealsCarouselItem[]) {
   }
 }
 
-export async function loadSteamPage(
-  query: SteamQuery
-): Promise<SteamPageResult> {
+async function loadSteamUniverse(query: SteamQuery) {
   // 精簡載入：只拿 Steam 相關快取，不拖 Xbox／Game Pass 等其他平台；
   // 新上市補充清單（約 4800 款）只在新上市模式才載入，避免冷快取逾時。
-  const [deals, steamNewRaw, adult] = await Promise.all([
-    getCachedDealsPage().catch(() => null),
+  const [snapshot, steamNewRaw, adult] = await Promise.all([
+    getSteamSnapshot(),
+    
     query.newOnly
       ? getCachedSteamNew().catch(() => [] as DealsCarouselItem[])
       : Promise.resolve([] as DealsCarouselItem[]),
     getAdultState(),
   ]);
   const hideAdult = !adult.showAdult;
-  const steam = filterPornItems(deals?.steam ?? [], hideAdult);
-  const steamFree = filterPornItems(deals?.steamFree ?? [], hideAdult);
+  const steam = filterPornItems(snapshot.steam, hideAdult);
+  const steamFree = filterPornItems(snapshot.steamFree, hideAdult);
   const base = [...steam, ...steamFree];
   const supplement = filterPornItems(steamNewRaw, hideAdult).filter(
     (it) => !base.some((b) => b.key === it.key)
@@ -153,9 +155,11 @@ export async function loadSteamPage(
     steam,
     steamFree,
     steamNew: supplement,
-    steamTotalCount: deals?.steamTotalCount ?? 0,
-    steamFromFallback: deals?.steamFromFallback ?? false,
-    fetchedAt: deals?.fetchedAt ?? "",
+    steamTotalCount: snapshot.steamTotalCount,
+    steamFromFallback: snapshot.steamFromFallback,
+    snapshotStale: snapshot.stale,
+    snapshotWindowStart: snapshot.windowStart,
+    fetchedAt: snapshot.fetchedAt,
     showAdult: adult.showAdult,
     isLoggedIn: adult.isLoggedIn,
   };
@@ -173,6 +177,13 @@ export async function loadSteamPage(
       ? { ...it, historyLowTwd: low.historyLowTwd, historyLowStatus: low.status }
       : it;
   });
+  return { enriched, data, history };
+}
+
+export async function loadSteamPage(
+  query: SteamQuery
+): Promise<SteamPageResult> {
+  const { enriched, data, history } = await loadSteamUniverse(query);
   const result = querySteamItems(enriched, query, {
     pageSize: 30,
     todayIso: taipeiTodayISO(),
@@ -191,8 +202,51 @@ export async function loadSteamPage(
     steamFromFallback: data.steamFromFallback,
     coverage: steamCoverage(enriched),
     historyLowAvailable: history.size > 0,
+    snapshotStale: data.snapshotStale,
+    snapshotWindowStart: data.snapshotWindowStart,
     fetchedAt: data.fetchedAt,
     showAdult: data.showAdult,
     isLoggedIn: data.isLoggedIn,
+  };
+}
+
+/** 可攜 snapshot（Cloudflare 備用站用）：一份 JSON 含全部收錄品項的
+ *  結構化欄位＋metadata，不依賴 Vercel unstable_cache 才能搜尋篩選。
+ *  成人內容一律排除（公開 snapshot）；generatedAt 標示資料時間，
+ *  備用站可顯示更新時間、stale 時撐數小時。 */
+export async function loadSteamSnapshot() {
+  const { enriched, data, history } = await loadSteamUniverse({
+    q: "",
+    sort: "discount",
+    kind: "all",
+    genre: "all",
+    player: "all",
+    language: "all",
+    discount: "all",
+    price: "all",
+    good: false,
+    history: "all",
+    newOnly: false,
+    page: 1,
+  });
+  return {
+    version: 1,
+    generatedAt: new Date().toISOString(),
+    fetchedAt: data.fetchedAt,
+    steamTotalCount: data.steamTotalCount,
+    listedCount: data.steam.length,
+    limitedFreeCount: data.steamFree.length,
+    coverage: steamCoverage(enriched),
+    historyLowAvailable: history.size > 0,
+    cachePolicy: {
+      // 台北時間 00/06/12/18 每 6 小時一窗，窗內讀同一份 snapshot。
+      snapshotWindowHours: 6,
+      snapshotWindowStart: data.snapshotWindowStart,
+      snapshotStale: data.snapshotStale,
+      newReleasesSeconds: 3 * 3600,
+      metadataStaticDays: 30,
+      reviewHours: 24,
+    },
+    items: enriched.map(toSteamDealItem),
   };
 }

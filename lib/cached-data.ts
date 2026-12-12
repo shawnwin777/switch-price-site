@@ -29,6 +29,7 @@
 // Client Component 本來就即時查，也不進快取。
 // ============================================================================
 import { unstable_cache } from "next/cache";
+import { windowSnapshot } from "./snapshot-window";
 import { createPublicClient } from "./supabase-public";
 import type { GameWithPrices } from "./types";
 import {
@@ -146,7 +147,7 @@ import {
  *  三個新來源都走同一套機制：fetchDealsPage 裡一起抓、每小時自動更新，
  *  不用另外開 cron、不用手動同步、不用推 GitHub 更新資料；
  *  單一來源失敗回空陣列、不拖垮整頁，下次快取到期自動重抓。 */
-export const getCachedDealsPage = unstable_cache(
+const getCachedDealsPageInner = unstable_cache(
   async (): Promise<DealsPageData> => {
     const data = await fetchDealsPage();
     // Steam 全空＝上游 Steam 來源全掛（搜尋＋備援都沒東西；Steam 常年
@@ -180,7 +181,7 @@ export const getCachedDealsPage = unstable_cache(
  *  而不是 6 小時，是讓限流造成覆蓋不全的那次快取能更快被重抓取代。
  *  全部失敗（回傳 0 款）時拋錯、不快取空結果，頁面層 fallback 回
  *  空陣列、新上市模式退回只篩特價清單。 */
-export const getCachedSteamNew = unstable_cache(
+const getCachedSteamNewInner = unstable_cache(
   async (): Promise<DealsCarouselItem[]> => {
     const data = await fetchSteamNewReleases();
     if (data.length === 0) {
@@ -189,7 +190,7 @@ export const getCachedSteamNew = unstable_cache(
     return data;
   },
   ["steam-new-v3"],
-  { revalidate: 3 * 3600, tags: ["steam-new"] }
+  { revalidate: 6 * 3600, tags: ["steam-new"] }
 );
 
 import {
@@ -215,7 +216,7 @@ import {
  *  2026-12-06 新上市語意修正：newItems 欄位（Reco「New」清單另外抓
  *  30 天內上市、未特價的原價遊戲，見 lib/xbox-deals.ts），
  *  key 換成 xbox-pc-deals-v10，強制重算。 */
-export const getCachedXboxPcDeals = unstable_cache(
+const getCachedXboxPcDealsInner = unstable_cache(
   async (): Promise<XboxPcDealsData> => {
     const data = await fetchXboxPcDeals();
     if (data.items.length === 0) {
@@ -252,7 +253,7 @@ import {
  *  2026-12-06 新上市語意修正：newItems 欄位（Reco「New」清單另外抓
  *  30 天內上市、未特價的原價遊戲，見 lib/xbox-deals.ts），
  *  key 換成 xbox-console-deals-v9，強制重算。 */
-export const getCachedXboxConsoleDeals = unstable_cache(
+const getCachedXboxConsoleDealsInner = unstable_cache(
   async (): Promise<XboxConsoleDealsData> => {
     const data = await fetchXboxConsoleDeals();
     if (data.items.length === 0) {
@@ -294,7 +295,7 @@ import { fetchPsDeals, type PsDealsData } from "./ps-deals";
  *  （隔 2 秒、5 秒各一次）＋本頁 maxDuration 拉到 60，key 換成
  *  ps-deals-v10。2026-11-26 品項加 kind 欄位（本體／DLC 分類，
  *  見 lib/ps-deals.ts），key 換成 ps-deals-v11。 */
-export const getCachedPsDeals = unstable_cache(
+const getCachedPsDealsInner = unstable_cache(
   async (): Promise<PsDealsData> => {
     const data = await fetchPsDeals();
     if (data.items.length === 0) {
@@ -330,10 +331,10 @@ export const getCachedGamePassNew = (
   platform: GamePassPlatform
 ): Promise<GamePassNewData> =>
   platform === "console"
-    ? getCachedGamePassNewConsole()
-    : getCachedGamePassNewPc();
+    ? windowSnapshot("gamepass-new-console", getCachedGamePassNewConsoleInner)
+    : windowSnapshot("gamepass-new-pc", getCachedGamePassNewPcInner);
 
-const getCachedGamePassNewConsole = unstable_cache(
+const getCachedGamePassNewConsoleInner = unstable_cache(
   async (): Promise<GamePassNewData> => {
     const data = await fetchGamePassNew("console");
     if (data.items.length === 0) {
@@ -345,7 +346,7 @@ const getCachedGamePassNewConsole = unstable_cache(
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["gamepass-new"] }
 );
 
-const getCachedGamePassNewPc = unstable_cache(
+const getCachedGamePassNewPcInner = unstable_cache(
   async (): Promise<GamePassNewData> => {
     const data = await fetchGamePassNew("pc");
     if (data.items.length === 0) {
@@ -379,13 +380,9 @@ export interface ConsoleFreeGamesData {
   fetchedAt: string;
 }
 
-export const getCachedConsoleFreeGames = unstable_cache(
+const getCachedConsoleFreeGamesInner = unstable_cache(
   async (): Promise<ConsoleFreeGamesData> => {
-    const data = await fetchFreeGames().catch(() => ({
-      current: [] as DealsCarouselItem[],
-      upcoming: [] as DealsCarouselItem[],
-      fetchedAt: new Date().toISOString(),
-    }));
+    const data = await fetchFreeGames();
     return {
       items: data.current.filter(isConsoleFreeItem),
       fetchedAt: data.fetchedAt,
@@ -403,13 +400,13 @@ export const getCachedConsoleFreeGames = unstable_cache(
  *  不拖垮搜尋（跟 getCachedConsoleFreeGames 同一套做法）。
  *  2026-12-04 台灣領取規則（見 lib/free-games.ts）：TW 店面沒有的
  *  Epic 品項不再收錄，key 從 v1 換成 v2，舊快取直接作廢。 */
-export const getCachedFreeGames = unstable_cache(
+const getCachedFreeGamesInner = unstable_cache(
   async (): Promise<FreeGamesData> => {
-    return fetchFreeGames().catch(() => ({
-      current: [] as DealsCarouselItem[],
-      upcoming: [] as DealsCarouselItem[],
-      fetchedAt: new Date().toISOString(),
-    }));
+    const data = await fetchFreeGames();
+    if (data.current.length === 0 && data.upcoming.length === 0) {
+      throw new Error("免費遊戲抓取失敗（回傳 0 款，不快取空結果）");
+    }
+    return data;
   },
   ["free-games-v2"],
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["free-games"] }
@@ -447,7 +444,7 @@ export const getCachedShorts = unstable_cache(
  *  key 換成 ps-plus-new-v2，強制用新 UA 重抓一次。
  *  2026-11-26 品項加 kind 欄位（本體／DLC 分類，見 lib/ps-plus.ts），
  *  key 換成 ps-plus-new-v3。 */
-export const getCachedPsPlusNew = unstable_cache(
+const getCachedPsPlusNewInner = unstable_cache(
   async (): Promise<PsPlusNewData> => {
     const data = await fetchPsPlusNew();
     if (data.items.length === 0) {
@@ -458,6 +455,15 @@ export const getCachedPsPlusNew = unstable_cache(
   ["ps-plus-new-v3"],
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["ps-plus-new"] }
 );
+
+export const getCachedDealsPage = () => windowSnapshot("deals-page", getCachedDealsPageInner);
+export const getCachedSteamNew = () => windowSnapshot("steam-new", getCachedSteamNewInner);
+export const getCachedXboxPcDeals = () => windowSnapshot("xbox-pc-deals", getCachedXboxPcDealsInner);
+export const getCachedXboxConsoleDeals = () => windowSnapshot("xbox-console-deals", getCachedXboxConsoleDealsInner);
+export const getCachedPsDeals = () => windowSnapshot("ps-deals", getCachedPsDealsInner);
+export const getCachedConsoleFreeGames = () => windowSnapshot("console-free-games", getCachedConsoleFreeGamesInner);
+export const getCachedFreeGames = () => windowSnapshot("free-games", getCachedFreeGamesInner);
+export const getCachedPsPlusNew = () => windowSnapshot("ps-plus-new", getCachedPsPlusNewInner);
 
 /** 首頁公開列表（分頁＋篩選＋排序）。key = 全部篩選條件＋個人 id 清單，
  *  所以不同篩選／不同使用者的排除清單不會共用同一份快取。
@@ -922,3 +928,4 @@ export const getCachedLimitedTimeFree = unstable_cache(
   ["limited-time-free-v1"],
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: ["limited-time-free"] }
 );
+

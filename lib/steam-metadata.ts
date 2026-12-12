@@ -43,7 +43,10 @@ export interface SteamMetadata {
 
 const BATCH_SIZE = 100;
 const CONCURRENCY = 3;
+// 分層 TTL：類型／語言／玩家模式幾乎不變，持久列可用 30 天；
+ // 評論約 24 小時更新一次，超過就重抓 GetItems 批次（順便刷新靜態欄位）。
 const FRESH_MS = 24 * 3600 * 1000;
+const STATIC_FRESH_MS = 30 * 24 * 3600 * 1000;
 const USER_AGENT = "shawn-game-studio-steam-metadata/1.0";
 
 interface GetItemsStoreItem {
@@ -194,10 +197,12 @@ function rowToMetadata(row: MetadataRow): SteamMetadata {
 }
 
 /** 從 Supabase 讀新鮮 metadata（表未建／查詢失敗回空 Map，不拋錯）。 */
-async function readPersisted(
-  appids: number[]
-): Promise<Map<number, SteamMetadata>> {
+async function readPersisted(appids: number[]): Promise<{
+  fresh: Map<number, SteamMetadata>;
+  staleStatic: Map<number, SteamMetadata>;
+}> {
   const out = new Map<number, SteamMetadata>();
+  const staleStatic = new Map<number, SteamMetadata>();
   try {
     const db = createPublicClient();
     for (let i = 0; i < appids.length; i += 500) {
@@ -208,17 +213,22 @@ async function readPersisted(
           "appid,genre_keys,category_ids,player_modes,has_traditional_chinese,has_simplified_chinese,language_known,review_label,review_positive_pct,review_total,sale_ends_at,status,fetched_at"
         )
         .in("appid", chunk);
-      if (error) return out;
+      if (error) return { fresh: out, staleStatic };
       for (const row of (data ?? []) as MetadataRow[]) {
-        if (Date.now() - Date.parse(row.fetched_at) < FRESH_MS) {
+        const age = Date.now() - Date.parse(row.fetched_at);
+        if (age < FRESH_MS) {
           out.set(row.appid, rowToMetadata(row));
+        } else if (age < STATIC_FRESH_MS) {
+          // 靜態欄位（類型／語言／玩家模式）30 天內仍可用，
+          // 只有評論過期：當 fallback，重抓失敗時至少靜態欄位不空。
+          staleStatic.set(row.appid, rowToMetadata(row));
         }
       }
     }
   } catch {
-    return out;
+    return { fresh: out, staleStatic };
   }
-  return out;
+  return { fresh: out, staleStatic };
 }
 
 /** write-through 到 Supabase（沒 service role／表未建就跳過，不影響頁面）。 */
@@ -258,8 +268,9 @@ async function loadSteamMetadataUncached(
   appids: number[]
 ): Promise<Record<string, SteamMetadata>> {
   const unique = [...new Set(appids.filter((n) => n > 0))];
-  const result = await readPersisted(unique);
-  const missing = unique.filter((id) => !result.has(id));
+  const { fresh, staleStatic } = await readPersisted(unique);
+  const result = new Map([...staleStatic, ...fresh]);
+  const missing = unique.filter((id) => !fresh.has(id));
   const fetched: SteamMetadata[] = [];
   const batches: number[][] = [];
   for (let i = 0; i < missing.length; i += BATCH_SIZE) {

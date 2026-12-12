@@ -725,6 +725,55 @@ export async function fetchSteamNewReleases(): Promise<DealsCarouselItem[]> {
   return items;
 }
 
+/** Steam snapshot 原始抓取（/steam 6 小時窗用，只抓 Steam，不拖其他平台）：
+ *  特價前 1500＋限時免費＋台灣區總數；搜尋全空時退 featuredcategories 備援。 */
+export async function fetchSteamSnapshotRaw(): Promise<{
+  steam: DealsCarouselItem[];
+  steamFree: DealsCarouselItem[];
+  steamTotalCount: number;
+  steamFromFallback: boolean;
+  fetchedAt: string;
+}> {
+  const top = await fetchSteamSearchTop();
+  let steam = top.items;
+  let steamFree = top.freeItems;
+  let steamFromFallback = false;
+  if (steam.length === 0 && steamFree.length === 0) {
+    const fallback = parseSteam(await fetchJson(STEAM_URL));
+    steamFree = fallback.filter((it) => it.sortKey === 100);
+    steam = fallback.filter((it) => it.sortKey < 100);
+    steamFromFallback = fallback.length > 0;
+  }
+  if (steam.length === 0 && steamFree.length === 0) {
+    throw new Error("Steam snapshot 抓取全部失敗（回傳 0 款）");
+  }
+  return {
+    steam,
+    steamFree,
+    steamTotalCount: top.totalCount,
+    steamFromFallback,
+    fetchedAt: new Date().toISOString(),
+  };
+}
+
+/** 只抓 Steam 限時免費（本體＋DLC 各 Price_ASC 一頁，0 元在最前面）：
+ *  /steam 用獨立 20 分鐘快取（限時免費較急，不等特價清單 1 小時）。 */
+export async function fetchSteamLimitedFree(): Promise<DealsCarouselItem[]> {
+  const [game, dlc] = await Promise.all([
+    fetchSteamSearchPage(0, 100, "Price_ASC", 998),
+    fetchSteamSearchPage(0, 100, "Price_ASC", 21),
+  ]);
+  const seen = new Set<string>();
+  return [
+    ...game.items.map((it) => ({ ...it, kind: "game" as const })),
+    ...dlc.items.map((it) => ({ ...it, kind: "dlc" as const })),
+  ].filter((it) => {
+    if (it.sortKey !== 100 || seen.has(it.key)) return false;
+    seen.add(it.key);
+    return true;
+  });
+}
+
 /** 抓 Steam 特價搜尋：本體（category1=998）前 25 頁＋DLC（category1=21）
  *  前 25 頁，各 2500 列，合併去重後按折扣大→小排序，本體取前 1200、
  *  DLC 取前 300（合計 1500）

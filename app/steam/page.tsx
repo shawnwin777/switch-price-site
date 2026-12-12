@@ -60,6 +60,8 @@ export default async function SteamPage({
       <p className="muted">
         資料更新：
         {data.fetchedAt ? formatTaipei(data.fetchedAt) : "尚無資料"}
+        （台北時間每 6 小時刷新：00:00／06:00／12:00／18:00）
+        {data.snapshotStale ? " · 本窗更新失敗，目前顯示上一窗資料" : ""}
         {data.historyLowAvailable
           ? " · 歷史低價資料來源：IsThereAnyDeal（台灣區）"
           : ""}
