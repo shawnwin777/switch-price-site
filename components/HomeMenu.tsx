@@ -330,7 +330,7 @@ function AboutPreview() {
         本站與任天堂、索尼、微軟、Valve、Epic、EA、Ubisoft、Fanatical、GamerPower、GOG
         沒有任何關聯。
       </p>
-      <SocialLinks />
+      <SocialLinks showPersonal={false} />
       <div className="home-about-donate">
         <p className="home-about-donate-text">
           你的贊助，是我繼續抓價格的燃料。

@@ -3818,3 +3818,11 @@ table.price-table {
   .deals-tag { font-size: 10px; padding: 0 5px; }
   .deals-review, .deals-history-low { font-size: 11px; }
 }
+
+.social-links-group-label {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  margin: 20px 0 8px;
+}
