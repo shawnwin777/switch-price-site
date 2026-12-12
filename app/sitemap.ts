@@ -33,6 +33,7 @@ const STATIC_PAGES: {
   { path: "/taiwan", priority: 0.7, changeFrequency: "weekly" },
   { path: "/search", priority: 0.5, changeFrequency: "monthly" },
   { path: "/about", priority: 0.5, changeFrequency: "monthly" },
+  { path: "/updates", priority: 0.4, changeFrequency: "weekly" },
   { path: "/privacy", priority: 0.3, changeFrequency: "monthly" },
   { path: "/terms", priority: 0.3, changeFrequency: "monthly" },
 ];

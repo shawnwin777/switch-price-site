@@ -2,7 +2,7 @@ import Link from "next/link";
 import { SITE_UPDATES } from "@/lib/site-updates";
 
 /** 更新資訊列表：日期＋大項（2026-12-12 shawn 指定）。
- *  /about 顯示全部，首頁選單 hover 預覽顯示最新幾筆。 */
+ *  /updates 顯示全部，/about 下方顯示最新 5 筆。 */
 export default function SiteUpdates({ limit }: { limit?: number }) {
   const items = limit ? SITE_UPDATES.slice(0, limit) : SITE_UPDATES;
   return (

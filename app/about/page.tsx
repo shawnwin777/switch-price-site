@@ -171,7 +171,10 @@ export default function AboutPage() {
 
       <h2 id="updates">🛠️ 更新資訊</h2>
       <p>網站工作日誌：從開站到現在做過的大更新，都記在這裡。</p>
-      <SiteUpdates />
+      <SiteUpdates limit={5} />
+      <p>
+        <a href="/updates">查看完整工作日誌 →</a>
+      </p>
     </div>
   );
 }
