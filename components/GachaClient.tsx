@@ -260,6 +260,8 @@ export default function GachaClient({
       </div>
 
       <div className="filter-row" style={{ marginTop: 8, alignItems: "flex-end" }}>
+        {budgetEnabled && (
+          <>
         <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13 }}>
           預算下限（NT$）
           <input
@@ -294,6 +296,8 @@ export default function GachaClient({
             style={{ width: 130, padding: "8px 10px", borderRadius: 8, border: "1px solid var(--line)", background: "var(--bg)", color: "inherit" }}
           />
         </label>
+          </>
+        )}
         <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13 }}>
           折扣至少（%）
           <input

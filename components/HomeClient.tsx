@@ -98,6 +98,14 @@ export default function HomeClient({
   const [userId, setUserId] = useState<string | null>(loggedInUserId);
   // 浮動分頁的跳頁彈框：點中間「第 X / Y 頁」才打開，輸入頁數後前往。
   const [jumpOpen, setJumpOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 1500);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
   const [jumpValue, setJumpValue] = useState("");
 
   // 封鎖清單：localStorage（只在瀏覽器讀，避免 SSR / hydration 不一致）。
@@ -335,6 +343,15 @@ export default function HomeClient({
           </select>
         </div>
 
+        <button
+          type="button"
+          className="chip more-filters-toggle"
+          aria-expanded={moreOpen}
+          onClick={() => setMoreOpen((v) => !v)}
+        >
+          {moreOpen ? "收起篩選" : "更多篩選"}（共 {total} 款）
+        </button>
+        <div className={moreOpen ? "more-filters open" : "more-filters"}>
         <div className="filter-row">
           <div className="filter-group">
             <span>主機</span>
@@ -562,6 +579,7 @@ export default function HomeClient({
             {totalPages > 0 && ` · 第 ${page} / ${totalPages} 頁`}
           </span>
         </div>
+        </div>
       </div>
 
       {(filters.productType === "dlc" || filters.productType === "bundle") && (
@@ -640,7 +658,7 @@ export default function HomeClient({
           {/* 手機浮動分頁：固定左下角（見 globals.css），一排三顆；
               點中間頁數可跳頁；跟最下面的分頁並存、看使用者喜歡用哪個，
               牆上方那組已拿掉，手機版只有這兩組。 */}
-          {totalPages > 1 && (
+          {scrolled && totalPages > 1 && (
             <nav className="pagination-fab" aria-label="分頁（浮動）">
               <button
                 type="button"

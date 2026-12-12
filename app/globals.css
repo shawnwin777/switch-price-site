@@ -3826,3 +3826,11 @@ table.price-table {
   letter-spacing: 0.08em;
   margin: 20px 0 8px;
 }
+
+.more-filters-toggle { display: none; }
+.more-filters { display: contents; }
+@media (max-width: 760px) {
+  .more-filters-toggle { display: inline-block; margin: 8px 0; }
+  .more-filters { display: none; }
+  .more-filters.open { display: contents; }
+}

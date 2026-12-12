@@ -36,6 +36,9 @@ export default function SteamDeals({
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(true);
+  useEffect(() => {
+    if (window.matchMedia("(max-width: 760px)").matches) setFiltersOpen(false);
+  }, []);
   const seqRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
   const topRef = useRef<HTMLDivElement>(null);
@@ -186,6 +189,7 @@ export default function SteamDeals({
 
       {/* 快速入口：方便黑丸／虎皮查特價跟免費，點了套用對應篩選並更新 URL。 */}
       <div className="steam-quick" aria-label="快速入口">
+        {(counts.price.free > 0 || query.price === "free") && (
         <button
           type="button"
           className={`chip steam-quick-free ${query.price === "free" ? "active" : ""}`}
@@ -195,6 +199,7 @@ export default function SteamDeals({
         >
           限時免費 ({counts.price.free})
         </button>
+        )}
         <button
           type="button"
           className={`chip ${query.discount === "90" ? "active" : ""}`}
@@ -335,9 +340,11 @@ export default function SteamDeals({
               <button type="button" className={`chip ${query.good ? "active" : ""}`} aria-pressed={query.good} onClick={() => apply({ good: !query.good })}>
                 好評 85%+ ({counts.good})
               </button>
+              {(counts.historyLow > 0 || query.history === "low") && (
               <button type="button" className={`chip ${query.history === "low" ? "active" : ""}`} aria-pressed={query.history === "low"} onClick={() => apply({ history: query.history === "low" ? "all" : "low" })}>
                 歷史新低／平史低 ({counts.historyLow})
               </button>
+              )}
               <button type="button" className={`chip ${query.newOnly ? "active" : ""}`} aria-pressed={query.newOnly} onClick={() => apply({ newOnly: !query.newOnly })}>
                 🔥 新上市 ({counts.new})
               </button>

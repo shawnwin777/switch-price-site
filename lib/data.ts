@@ -1858,6 +1858,7 @@ async function fetchHistoricalLowPageByView(
         headCount ? { count: "exact", head: true } : { count: "exact" }
       )
       .eq("is_at_historical_low", true)
+      .eq("has_sale", true) // 從未降價的原價不算史低
       .or("product_type.eq.game,product_type.is.null")
       .or("cheapest_twd.gt.0,max_discount_pct.gt.0")
       .order("max_discount_pct", { ascending: false, nullsFirst: false })
@@ -1973,6 +1974,7 @@ async function fetchHistoricalLowPageByFlag(
                 : "game_id,price_twd,discount_pct,country"
             )
             .eq("is_historical_low", true)
+            .gt("discount_pct", 0)
             .not("price_twd", "is", null)
             .order("price_twd", { ascending: true })
             .range(off, off + 999)
