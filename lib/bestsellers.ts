@@ -100,8 +100,9 @@ export async function fetchUsBestsellersChart(): Promise<
 > {
   const res = await fetch(US_BESTSELLERS_URL, {
     headers: { "User-Agent": BROWSER_UA },
-    // Next.js 預設會快取 fetch，榜單每小時重抓才新鮮：不要進 Data Cache。
-    cache: "no-store",
+    // ISR 頁面（2026-12-13）：no-store 會讓靜態產生直接失敗；
+    // 改 fetch 層 1 小時 revalidate，跟頁面 ISR 同步。
+    next: { revalidate: 3600 },
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   });
   if (!res.ok) {

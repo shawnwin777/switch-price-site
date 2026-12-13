@@ -37,7 +37,7 @@ function getHomeRedirect(pathname: string): string | null {
 // 沒有價值；Googlebot/Bingbot（搜尋收錄）、oai-searchbot（AI 搜尋
 // 引用）、facebookexternalhit/Discordbot（社群預覽）不在名單內。
 const BLOCKED_BOT_UA =
-  /SemrushBot|AhrefsBot|MJ12bot|DotBot|BLEXBot|DataForSeoBot|serpstatbot|ZoominfoBot|PetalBot|Bytespider|GPTBot|ClaudeBot|CCBot|Amazonbot|meta-externalagent/i;
+  /SemrushBot|AhrefsBot|MJ12bot|DotBot|BLEXBot|DataForSeoBot|serpstatbot|ZoominfoBot|PetalBot|Bytespider|GPTBot|ClaudeBot|CCBot|Amazonbot|meta-externalagent|barkrowler|magpie-crawler|ImagesiftBot|TurnitinBot|Seekport/i;
 
 export async function middleware(request: NextRequest) {
   // 黑名單爬蟲最先擋，連轉址與 auth 都不跑。

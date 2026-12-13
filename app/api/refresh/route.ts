@@ -903,10 +903,27 @@ async function handleRefresh(request: NextRequest) {
   });
 }
 
+// 頂層錯誤處理（2026-12-13 CPU 檢查：22:00 cron 錯誤燒 21 秒 CPU）。
+// 未捕捉的 throw 會讓 Vercel 回 500 且整段已燒的 CPU 白費；接住後
+// 回結構化錯誤，下次 cron 照游標重跑（冪等），不重試同一請求。
+async function handleRefreshSafe(request: NextRequest) {
+  try {
+    return await handleRefresh(request);
+  } catch (err) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: `價格刷新失敗：${err instanceof Error ? err.message : String(err)}`,
+      },
+      { status: 500 }
+    );
+  }
+}
+
 export async function GET(request: NextRequest) {
-  return handleRefresh(request);
+  return handleRefreshSafe(request);
 }
 
 export async function POST(request: NextRequest) {
-  return handleRefresh(request);
+  return handleRefreshSafe(request);
 }

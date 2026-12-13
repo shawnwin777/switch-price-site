@@ -2,13 +2,12 @@ import Link from "next/link";
 import { getCachedBestsellers } from "@/lib/cached-data";
 import { cheapestPrice } from "@/lib/data";
 import { formatTaipei, formatTwd } from "@/lib/format";
-import { getAdultState } from "@/lib/adult-auth";
 import AdultToggle from "@/components/AdultToggle";
 import RankCover from "@/components/RankCover";
 import BackButton from "@/components/BackButton";
 import BackToTop from "@/components/BackToTop";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 3600; // ISR 2026-12-13：靜態 hideAdult，成人不進 HTML
 
 export const metadata = {
   title: "熱門遊戲｜Shawn Game Studio",
@@ -28,8 +27,9 @@ export const metadata = {
 export default async function BestsellersPage() {
   // 成人 opt-in（2026-12-04，登入才能看）：必須同時已登入＋已勾選
   // 才顯示色情遊戲，預設隱藏（見 lib/adult-auth.ts）。
-  const { showAdult, isLoggedIn } = await getAdultState();
-  const hideAdult = !showAdult;
+  const showAdult = false;
+  const isLoggedIn = false;
+  const hideAdult = true;
   // 快取 getter 查詢失敗（unavailable／比對到 0 款）時拋錯（不快取
   // 空結果）；接住後顯示「目前抓不到榜單」，下次請求會重查
   // （跟準備上市／新上市同一套做法）。

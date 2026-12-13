@@ -77,7 +77,7 @@ async function fetchSwitchPreviews(): Promise<HomePreviewItem[]> {
       // 首頁是 ISR（不讀 cookie）：預覽永遠不顯示色情遊戲。
       hideAdult: true,
     }),
-    30000
+    8000
   );
   if (!page || page.error) return [];
   return page.games
@@ -114,7 +114,7 @@ async function fetchSwitchPreviews(): Promise<HomePreviewItem[]> {
 }
 
 async function fetchSteamPreviews(): Promise<HomePreviewItem[]> {
-  const deals = await withTimeout(getCachedDealsPage(), 12000);
+  const deals = await withTimeout(getCachedDealsPage(), 6000);
   return filterPornItems(deals?.steam ?? [], true)
     .slice(0, PREVIEW_COUNT)
     .map((i) => fromDeal(i, "Steam"));
@@ -122,8 +122,8 @@ async function fetchSteamPreviews(): Promise<HomePreviewItem[]> {
 
 async function fetchPcPreviews(): Promise<HomePreviewItem[]> {
   const [deals, xboxPc] = await Promise.all([
-    withTimeout(getCachedDealsPage(), 12000),
-    withTimeout(getCachedXboxPcDeals(), 12000),
+    withTimeout(getCachedDealsPage(), 6000),
+    withTimeout(getCachedXboxPcDeals(), 6000),
   ]);
   // 更多PC特價預覽不混 Steam（2026-12-12 Steam 拉出獨立頁）：
   // Xbox PC 3 款＋Epic／GOG／免費遊戲補滿。
@@ -140,8 +140,8 @@ async function fetchPcPreviews(): Promise<HomePreviewItem[]> {
 
 async function fetchConsolePreviews(): Promise<HomePreviewItem[]> {
   const [xboxConsole, ps] = await Promise.all([
-    withTimeout(getCachedXboxConsoleDeals(), 12000),
-    withTimeout(getCachedPsDeals(), 12000),
+    withTimeout(getCachedXboxConsoleDeals(), 6000),
+    withTimeout(getCachedPsDeals(), 6000),
   ]);
   // 首頁預覽永遠不顯示色情遊戲（2026-12-04）。
   const xbox = filterPornItems(xboxConsole?.items ?? [], true)
@@ -157,7 +157,7 @@ async function fetchConsolePreviews(): Promise<HomePreviewItem[]> {
  *  抓不到（RSS 失敗／超時）回空陣列，該格顯示佔位、不拖垮首頁；
  *  getCachedShorts 本身 0 支就拋錯、不快取空結果，下次重建再重抓。 */
 async function fetchGachaShorts(): Promise<ShortsVideo[]> {
-  const videos = await withTimeout(getCachedShorts(), 12000);
+  const videos = await withTimeout(getCachedShorts(), 6000);
   return (videos ?? []).slice(0, 4);
 }
 

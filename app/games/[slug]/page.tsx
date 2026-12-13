@@ -1,27 +1,16 @@
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { cookies } from "next/headers";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { createSupabaseServerClient } from "@/lib/supabase-server";
-import {
-  cheapestPrice,
-  getComments,
-  isPriceOnSale,
-  overlayMyGameFlags,
-} from "@/lib/data";
+import { createPublicClient } from "@/lib/supabase-public";
+import { cheapestPrice, isPriceOnSale } from "@/lib/data";
 import {
   getCachedBlockedUserIds,
   getCachedCommentsPublic,
   getCachedGamePublic,
   getCachedRelatedGames,
 } from "@/lib/cached-data";
-import { hasSupabaseAuthCookie } from "@/lib/auth-cookie";
-import {
-  ADULT_COOKIE_NAME,
-  isPornTitle,
-  isShowAdultCookieValue,
-} from "@/lib/adult-filter";
+import { isPornTitle } from "@/lib/adult-filter";
 import GameDetailClient from "@/components/GameDetailClient";
 
 // 404 備援（2026-12-04 合併 v4 後）：舊 slug 不在 301 轉址表時，
@@ -65,7 +54,16 @@ async function findSimilarGames(
     .map((g) => ({ slug: g.slug, title_zh: g.title_zh }));
 }
 
-export const dynamic = "force-dynamic";
+// ISR（2026-12-13 CPU 免費修）：詳情頁是爬蟲掃描大宗（32K 頁），
+// 改每小時重新產生一次、其餘吃 CDN 快取，CPU 近零。代價：價格/留言
+// 最多延遲 1 小時；個人狀態（收藏/購買）由 GameDetailClient 在
+// 瀏覽器端即時同步（本來就有這段）；相關內容固定 hideAdult=true
+// （成人遊戲不進靜態 HTML，不外洩；已勾選成人者相關區少列成人款）。
+export const revalidate = 3600;
+// 空陣列＝build 時不預渲染任何遊戲頁，首次請求產生後進 ISR 快取。
+export function generateStaticParams() {
+  return [];
+}
 
 // 詳情頁專屬 metadata（2026-12-07 SEO 第一批，虎皮健檢 Critical 2）：
 // 之前每頁 title 都是「Shawn Game Studio」，Google 眼中數千頁長一樣。
@@ -164,27 +162,11 @@ export default async function GameDetailPage({
 }: {
   params: { slug: string };
 }) {
-  const db = createSupabaseServerClient();
-  // auth 與快取遊戲沒有依賴關係，平行跑：未登入時 auth 很快回 null，
-  // 登入時則省掉一次序列等待（Supabase 免費版單次往返約 0.3–0.4 秒）。
-  // 2026-12-04：遊戲查詢失敗（逾時等）會拋錯（見 lib/data.ts
-  // fetchGamePublicCore；拋錯不會被快取，下次重查）。這裡接住拋錯
-  // 顯示「資料載入失敗」，不要讓錯誤頁炸掉、也不要誤判成 404
-  // （跟 /ranking 頁 try/catch 後顯示「資料準備中」同一套做法；
-  // undefined = 載入失敗、null = 真的查無此遊戲）。
-  // 無 auth cookie＝確定未登入，跳過 getUser() 網路往返
-  //（2026-12-12 CPU 優化；有 cookie 仍照常驗證）。
-  const hasAuthCookie = hasSupabaseAuthCookie(
-    cookies().getAll().map((c) => c.name)
-  );
-  const [user, game0, blockedUserIds] = await Promise.all([
-    hasAuthCookie
-      ? db.auth.getUser().then(({ data }) => data.user)
-      : Promise.resolve(null),
+  const db = createPublicClient();
+  const [game0, blockedUserIds] = await Promise.all([
     getCachedGamePublic(params.slug).catch(() => undefined),
     getCachedBlockedUserIds().catch(() => [] as string[]),
   ]);
-  const userId = user?.id ?? null;
   if (game0 === undefined) {
     return (
       <div className="empty">
@@ -193,8 +175,6 @@ export default async function GameDetailPage({
     );
   }
   if (!game0) {
-    // 查無此遊戲：先試 404 備援（用 slug 猜標題找類似遊戲），
-    // 有建議就顯示，沒建議才走標準 404。
     const suggestions = await findSimilarGames(db, params.slug).catch(
       () => []
     );
@@ -214,31 +194,13 @@ export default async function GameDetailPage({
     }
     notFound();
   }
-  // 成人 opt-in（2026-12-04，登入才能看）：相關內容預設不列色情遊戲，
-  // 必須同時已登入＋已勾選「顯示成人內容（需登入）」才列。詳情頁本身
-  // 不擋（使用者自己點進來的）。
-  const hideAdult = !(
-    user &&
-    isShowAdultCookieValue(cookies().get(ADULT_COOKIE_NAME)?.value)
-  );
-  // 公開資料走快取；個人狀態（收藏／購買）即時補上。
-  // overlay 與留言沒有依賴關係，平行跑。2026-12-12 CPU 優化後：
-  // 已登入者留言即時查（發了立刻看得到），未登入走公開快取；
-  // 相關內容走 1 小時快取（表不存在時回空分組、頁面不 500）。
-  const [[game], comments, related] = await Promise.all([
-    userId
-      ? overlayMyGameFlags(db, [game0], userId)
-      : Promise.resolve([game0]),
-    // 未登入（爬蟲／匿名絕大多數）留言走 120 秒公開快取；
-    // 已登入即時查，發留言立刻看得到。相關內容走 1 小時快取，
-    // key 含 hideAdult，成人過濾不共用。
-    userId
-      ? getComments(db, game0.id, userId, new Set(blockedUserIds))
-      : getCachedCommentsPublic(
-          game0.id,
-          [...blockedUserIds].sort().join(",")
-        ),
-    getCachedRelatedGames(game0.id, hideAdult),
+  const game = game0;
+  const [comments, related] = await Promise.all([
+    getCachedCommentsPublic(
+      game0.id,
+      [...blockedUserIds].sort().join(",")
+    ),
+    getCachedRelatedGames(game0.id, true),
   ]);
 
   // JSON-LD（2026-12-07 SEO 第二批）：Product＋Offer，只寫已驗證的事實、

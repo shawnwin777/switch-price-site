@@ -13,7 +13,7 @@ import BackButton from "@/components/BackButton";
 import BackToTop from "@/components/BackToTop";
 import { redirect } from "next/navigation";
 
-export const dynamic = "force-dynamic";
+export const dynamic = "force-dynamic"; // 資料走 unstable_cache 1h；靜態預渲染會因外部來源逾時讓 build 失敗（2026-12-13 實測），不做 ISR
 
 export const metadata = {
   title: "更多PC特價（台灣）｜Shawn Game Studio",
@@ -64,12 +64,7 @@ export default async function DealsPage({
 }: {
   searchParams: { tab?: string; page?: string; new?: string };
 }) {
-  // ?tab= 決定初始分頁（無效值回預設 steam），?page= 決定該分頁初始頁碼。
-  // ?new=1 決定初始新上市篩選（2026-12-06，只有有上市日資料的分頁才生效，
-  //  沒資料的分頁會自動關掉，見 components/DealsTabs.tsx）。
   const rawTab = searchParams.tab;
-  // Steam 已拉出獨立頁 /steam（2026-12-12）：舊連結 redirect 過去，
-  // 保留 page／new 等可對應參數。
   if (rawTab === "steam") {
     const qs = new URLSearchParams();
     if (searchParams.page && searchParams.page !== "1")
@@ -94,7 +89,6 @@ export default async function DealsPage({
   );
   const data = await loadDealsPageData();
   const newDataTabs = getDealsNewDataTabs(data);
-  // 沒有上市日資料的分頁不保留新上市篩選（跟舊 client 版同一套邏輯）。
   const initialNew =
     searchParams.new === "1" && newDataTabs.includes(initialTab);
   const initialData: DealsTabPage = getDealsTabPage(data, initialTab, {

@@ -265,6 +265,19 @@ export default function DealsTabs({
       );
     };
     window.addEventListener("popstate", onPopState);
+    // ISR 靜態頁 mount 同步（2026-12-13）：伺服器固定渲染 free 第 1 頁，
+    // 分享連結帶 ?tab=/?page=/?new= 時在這裡讀 URL 切過去；
+    // ?tab=steam 是舊連結，轉去 Steam 獨立頁。
+    const boot = new URLSearchParams(window.location.search);
+    if (boot.get("tab") === "steam") {
+      const qs = new URLSearchParams();
+      const pg = boot.get("page");
+      if (pg && pg !== "1") qs.set("page", pg);
+      if (boot.get("new") === "1") qs.set("new", "1");
+      window.location.replace(qs.toString() ? `/steam?${qs}` : "/steam");
+    } else if (boot.get("tab") || boot.get("page") || boot.get("new")) {
+      onPopState();
+    }
     return () => window.removeEventListener("popstate", onPopState);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

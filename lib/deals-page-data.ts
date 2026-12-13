@@ -105,14 +105,18 @@ export interface DealsPageDataFiltered {
   isLoggedIn: boolean;
 }
 
-export async function loadDealsPageData(): Promise<DealsPageDataFiltered> {
+export async function loadDealsPageData(
+  staticHideAdult = false
+): Promise<DealsPageDataFiltered> {
   const [deals, xbox, gamepassPc, steamNewRaw, { showAdult, isLoggedIn }] =
     await Promise.all([
       getCachedDealsPage().catch(() => EMPTY_DEALS),
       getCachedXboxPcDeals().catch(() => EMPTY_XBOX_PC),
       getCachedGamePassNew("pc").catch(() => EMPTY_GAMEPASS),
       getCachedSteamNew().catch(() => [] as DealsCarouselItem[]),
-      getAdultState(),
+      staticHideAdult
+        ? Promise.resolve({ showAdult: false, isLoggedIn: false })
+        : getAdultState(),
     ]);
   const hideAdult = !showAdult;
   const freeGames = filterPornItems(deals.freeGames, hideAdult);
