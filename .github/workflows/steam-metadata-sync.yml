@@ -2,8 +2,8 @@ name: Sync Steam app metadata
 
 on:
   schedule:
-    # Every day 19:30 UTC / 03:30 Asia-Taipei (off-peak)
-    - cron: '30 19 * * *'
+    # Every day 16:30 UTC / 00:30 Asia-Taipei (off-peak)
+    - cron: '30 16 * * *'
   workflow_dispatch:
 
 permissions:
