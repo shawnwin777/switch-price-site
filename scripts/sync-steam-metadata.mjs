@@ -25,24 +25,39 @@ const MULTI = [1, 9, 20, 24, 27, 36, 37, 38, 39, 49];
 const COOP = [9, 38, 39];
 const UA = "shawn-game-studio-steam-metadata-sync/1.0";
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function fetchWithRetry(url, label) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const res = await fetch(url, {
+      headers: { Accept: "application/json", "User-Agent": UA },
+      signal: AbortSignal.timeout(20000),
+    });
+    if (res.ok) return res;
+    if (res.status !== 429 && res.status < 500) {
+      throw new Error(`${label} HTTP ${res.status}`);
+    }
+    const wait = 5000 * 2 ** attempt;
+    console.log(`${label} HTTP ${res.status}，${wait / 1000}s 後重試（${attempt + 1}/5）…`);
+    await sleep(wait);
+  }
+  throw new Error(`${label} 重試 5 次仍失敗`);
+}
+
 async function fetchSearchAppIds(category1) {
   const ids = new Set();
   for (let start = 0; start < 2500; start += 100) {
     const url =
       "https://store.steampowered.com/search/results/?query&dynamic_data=" +
       `&infinite=1&cc=TW&l=tchinese&specials=1&sort_by=_ASC&start=${start}&count=100&category1=${category1}`;
-    const res = await fetch(url, {
-      headers: { Accept: "application/json", "User-Agent": UA },
-      signal: AbortSignal.timeout(20000),
-    });
-    if (!res.ok) throw new Error(`Steam search HTTP ${res.status}`);
+    const res = await fetchWithRetry(url, "Steam search");
     const data = await res.json();
     for (const m of (data.results_html ?? "").matchAll(
       /data-ds-appid="(\d+)"/g
     )) {
       ids.add(Number(m[1]));
     }
-    await new Promise((r) => setTimeout(r, 200));
+    await sleep(1500);
   }
   return ids;
 }
@@ -60,11 +75,7 @@ async function fetchMetadataBatch(appids) {
   const url =
     "https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json=" +
     encodeURIComponent(JSON.stringify(payload));
-  const res = await fetch(url, {
-    headers: { Accept: "application/json", "User-Agent": UA },
-    signal: AbortSignal.timeout(20000),
-  });
-  if (!res.ok) throw new Error(`GetItems HTTP ${res.status}`);
+  const res = await fetchWithRetry(url, "GetItems");
   const data = await res.json();
   const now = new Date().toISOString();
   return (data.response?.store_items ?? [])
@@ -120,16 +131,15 @@ async function fetchMetadataBatch(appids) {
 }
 
 async function main() {
-  const [gameIds, dlcIds] = await Promise.all([
-    fetchSearchAppIds(998),
-    fetchSearchAppIds(21),
-  ]);
+  const gameIds = await fetchSearchAppIds(998);
+  const dlcIds = await fetchSearchAppIds(21);
   const appids = [...new Set([...gameIds, ...dlcIds])];
   console.log(`Steam 特價 appid 共 ${appids.length} 款，開始批次補 metadata…`);
   const rows = [];
   for (let i = 0; i < appids.length; i += 100) {
     rows.push(...(await fetchMetadataBatch(appids.slice(i, i + 100))));
     if (i % 1000 === 0) console.log(`  ${Math.min(i + 100, appids.length)}/${appids.length}`);
+    await sleep(1000);
   }
   const cov = {
     total: rows.length,
