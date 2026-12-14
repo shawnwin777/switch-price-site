@@ -6,6 +6,10 @@ const withSerwist = require("@serwist/next").default({
 
 const nextConfig = {
   reactStrictMode: true,
+  // 靜態頁生成逾時放寬到 180 秒（預設 60）：CI build 時外部來源
+  // （Steam/Nintendo/Supabase）偶爾慢，2026-12-14 /bestsellers 因此
+  // 逾時 3 次拖垮 DLC 目錄 workflow 的 build。
+  staticPageGenerationTimeout: 180,
   async headers() {
     return [
       {

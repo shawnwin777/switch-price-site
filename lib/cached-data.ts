@@ -60,6 +60,7 @@ import {
   fetchBestsellersPublic,
   type BestsellersResult,
 } from "./bestsellers";
+import { isSupabaseConfigured } from "./supabase-env";
 
 /** 公開資料快取時間：1 小時（價格每小時更新一次即可；見任務說明）。 */
 export const CACHE_REVALIDATE_SECONDS = 3600;
@@ -851,6 +852,13 @@ export const getCachedNewReleasesPage = unstable_cache(
  *  榜單更新時間。 */
 export const getCachedBestsellers = unstable_cache(
   async (hideAdult = true): Promise<BestsellersResult> => {
+    // CI build 沒帶 Supabase env 時不要打 placeholder 連線慢慢逾時
+    // （2026-12-14 DLC 目錄 workflow build 因此 /bestsellers 靜態生成
+    // 逾時 60 秒×3 重試整包失敗）；直接拋錯，頁面顯示「目前抓不到」，
+    // build 快速通過。正式站 Vercel 有 env，不受影響。
+    if (!isSupabaseConfigured()) {
+      throw new Error("熱門遊戲查詢失敗（Supabase 未設定）");
+    }
     const result = await fetchBestsellersPublic(
       createPublicClient(),
       hideAdult
