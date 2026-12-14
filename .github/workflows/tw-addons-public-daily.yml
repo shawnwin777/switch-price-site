@@ -31,7 +31,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: npm
       - name: Read-only TW official addon price check
         run: node scripts/scan-tw-known-addons.mjs data/tw-hk-full-ids.json reports/tw-addons-current-status.json
@@ -40,6 +40,9 @@ jobs:
       - name: Validate and prepare public catalog snapshot
         run: node scripts/build-public-tw-addons.mjs reports/tw-addons-current-status.json reports/tw-addon-metadata-evidence.json public/data/tw-addons.json
       - name: Build website before publishing catalog changes
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}      
         run: |
           npm ci --no-audit --no-fund
           npm run build
